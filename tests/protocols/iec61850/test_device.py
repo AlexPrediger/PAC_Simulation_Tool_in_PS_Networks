@@ -40,6 +40,18 @@ def test_name_delegates_to_ied() -> None:
     assert device.name == "IED1"
 
 
+def test_constructing_from_a_name_builds_an_empty_ied() -> None:
+    device = GooseDevice("GW")
+    assert device.name == "GW"
+    assert device.ied.logical_devices == {}
+
+
+def test_constructing_from_an_ied_keeps_it() -> None:
+    ied = IED("EXISTING")
+    device = GooseDevice(ied)
+    assert device.ied is ied
+
+
 def test_step_emits_one_frame_per_control_block() -> None:
     device, _ = _device_with_flag()
     assert len(device.step(timestamp=1.0)) == 1
@@ -76,7 +88,7 @@ def test_step_emits_state_change_on_dataset_mutation() -> None:
 
 def test_deliver_routes_only_matching_subscriptions() -> None:
     publisher, _ = _device_with_flag()
-    listener = GooseDevice(IED("LISTENER"))
+    listener = GooseDevice("LISTENER")
     matched: list[GooseReception] = []
     other: list[GooseReception] = []
     listener.subscribe(APPID, GOCB_REF, matched.append)
@@ -92,10 +104,10 @@ def test_deliver_routes_only_matching_subscriptions() -> None:
 
 def test_deliver_ignores_unsubscribed_frame() -> None:
     publisher, _ = _device_with_flag()
-    listener = GooseDevice(IED("LISTENER"))  # no subscriptions
+    listener = GooseDevice("LISTENER")  # no subscriptions
     assert listener.deliver(publisher.step(timestamp=1.0)[0]) == []
 
 
 def test_device_with_no_control_blocks_emits_nothing() -> None:
-    device = GooseDevice(IED("IDLE"))
+    device = GooseDevice("IDLE")
     assert device.step(timestamp=1.0) == []

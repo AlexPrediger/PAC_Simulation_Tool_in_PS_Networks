@@ -9,6 +9,7 @@ values (and stays useful on its own for non-networked simulation and tests).
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from types import TracebackType
 
 from pymodbus.server import ModbusTcpServer
@@ -19,6 +20,14 @@ from pac_sim.protocols.legacy.modbus.device import ModbusDevice
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 502
+
+# Function codes that select each datastore block in pymodbus's simulator: one to
+# read the block, one to write it. Discrete inputs and input registers have no
+# Modbus *write* function code, but the simulator picks the block purely by
+# function code and lets the owner write them (they are not marked read-only), so
+# the simulation can drive its own inputs live.
+_READ_FC = {"coils": 1, "discrete_inputs": 2, "holding_registers": 3, "input_registers": 4}
+_WRITE_FC = {"coils": 15, "discrete_inputs": 2, "holding_registers": 16, "input_registers": 4}
 
 
 def _bit_simdata(block: DataBlock) -> list[SimData]:
@@ -105,6 +114,58 @@ class ModbusTcpSimulator:
             return
         await self._server.shutdown()
         self._server = None
+
+    # -- live read / write -------------------------------------------------
+    # These keep the backing :class:`ModbusDevice` in sync and, while the server
+    # is running, read from / write to pymodbus's *live* datastore — so a change
+    # is seen by already-connected clients without restarting the server. When
+    # the server is stopped they fall back to the device model.
+    async def _get(self, block: DataBlock, table: str, address: int, count: int) -> list[int]:
+        if self._server is None:
+            return block.get(address, count)
+        values = await self._server.async_getValues(
+            self._device.unit_id, _READ_FC[table], address, count
+        )
+        return [int(value) for value in values]
+
+    async def _set(
+        self, block: DataBlock, table: str, address: int, values: Sequence[int], *, bits: bool
+    ) -> None:
+        block.set(address, list(values))  # validates range; keeps the model in sync
+        if self._server is None:
+            return
+        payload: list[int] | list[bool] = (
+            [bool(value) for value in values] if bits else list(values)
+        )
+        await self._server.async_setValues(self._device.unit_id, _WRITE_FC[table], address, payload)
+
+    async def get_coils(self, address: int, count: int = 1) -> list[int]:
+        return await self._get(self._device.coils, "coils", address, count)
+
+    async def get_discrete_inputs(self, address: int, count: int = 1) -> list[int]:
+        return await self._get(self._device.discrete_inputs, "discrete_inputs", address, count)
+
+    async def get_holding_registers(self, address: int, count: int = 1) -> list[int]:
+        return await self._get(self._device.holding_registers, "holding_registers", address, count)
+
+    async def get_input_registers(self, address: int, count: int = 1) -> list[int]:
+        return await self._get(self._device.input_registers, "input_registers", address, count)
+
+    async def set_coils(self, address: int, values: Sequence[int]) -> None:
+        await self._set(self._device.coils, "coils", address, values, bits=True)
+
+    async def set_discrete_inputs(self, address: int, values: Sequence[int]) -> None:
+        await self._set(self._device.discrete_inputs, "discrete_inputs", address, values, bits=True)
+
+    async def set_holding_registers(self, address: int, values: Sequence[int]) -> None:
+        await self._set(
+            self._device.holding_registers, "holding_registers", address, values, bits=False
+        )
+
+    async def set_input_registers(self, address: int, values: Sequence[int]) -> None:
+        await self._set(
+            self._device.input_registers, "input_registers", address, values, bits=False
+        )
 
     async def __aenter__(self) -> ModbusTcpSimulator:
         await self.start()

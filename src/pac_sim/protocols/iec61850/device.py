@@ -62,8 +62,9 @@ class GooseDevice:
     :meth:`step` (emit due frames) and :meth:`deliver` (handle an inbound frame).
     """
 
-    def __init__(self, ied: IED) -> None:
-        self.ied = ied
+    def __init__(self, ied: IED | str) -> None:
+        """Wrap an :class:`IED`, or a name for a fresh empty one to build up later."""
+        self.ied = IED(ied) if isinstance(ied, str) else ied
         self._blocks: list[_ControlBlock] = []
         self._subscriptions: list[_Subscription] = []
 
