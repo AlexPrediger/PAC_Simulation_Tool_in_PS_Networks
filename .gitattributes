@@ -1,0 +1,6 @@
+# Normalize line endings to LF in the repo so formatting is consistent
+# across Windows/Linux (local and CI) and ruff format doesn't flip endings.
+* text=auto eol=lf
+
+# Binary assets — never normalize.
+*.pdf binary

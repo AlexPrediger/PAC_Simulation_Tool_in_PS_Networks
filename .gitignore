@@ -216,3 +216,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---------------------------------------------------------------------------
+# Project-specific (pac-sim)
+# ---------------------------------------------------------------------------
+
+# Large binary reference material (IEC 61850 spec PDFs, etc.). Kept out of the
+# repo to avoid bloating history; share these out-of-band.
+sources/
+
+# Intentionally TRACKED (do not ignore): CLAUDE.md, uv.lock, .python-version —
+# shared contributor guidance plus a reproducible, pinned toolchain.
+# For a personal, uncommitted variant, use CLAUDE.local.md:
+CLAUDE.local.md

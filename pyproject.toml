@@ -1,0 +1,51 @@
+[project]
+name = "pac-sim"
+version = "0.1.0"
+description = "Simulation and demonstration tool for communication in power supply networks: emulation of legacy protocols and Ethernet-based IEC 61850 communication."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Alex Prediger", email = "alex.prediger93@gmail.com" },
+]
+requires-python = ">=3.13"
+keywords = ["iec61850", "power-systems", "simulation", "goose", "protocols"]
+dependencies = []
+
+[project.scripts]
+pac-sim = "pac_sim.cli:main"
+
+[project.urls]
+Repository = "https://github.com/AlexPrediger/PAC_Simulation_Tool_in_PS_Networks"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.9",
+    "pre-commit>=4.6.0",
+    "basedpyright>=1.39.9",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.13"
+# "strict" mirrors the old mypy --strict; basedpyright also offers the stricter
+# "recommended"/"all" modes if you want to turn the dial up later.
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --cov=pac_sim --cov-report=term-missing"
