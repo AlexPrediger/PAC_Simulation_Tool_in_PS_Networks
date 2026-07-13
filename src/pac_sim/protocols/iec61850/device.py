@@ -1,0 +1,146 @@
+"""A cohesive GOOSE device binding an information model to its communication.
+
+:class:`IED` (in :mod:`~pac_sim.protocols.iec61850.model`) is just the data
+model — a device's object tree. A real IEC 61850 device also *publishes* some
+datasets as GOOSE control blocks and *subscribes* to others, reacting to what it
+receives. :class:`GooseDevice` composes those concerns: one instance per
+physical IED, owning its control blocks and subscriptions.
+
+Publishers pull their values straight from the device's own :class:`DataSet`s,
+so mutating the model (e.g. ``trip.value = True``) and calling :meth:`step` is
+all it takes to emit the right GOOSE — a state-change frame when a dataset
+changed, a heartbeat retransmission otherwise.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from pac_sim.protocols.iec61850.goose import (
+    DEFAULT_APPID,
+    DEFAULT_DESTINATION,
+    DEFAULT_SOURCE,
+    GooseFrame,
+    GoosePublisher,
+    GooseReception,
+    GooseSubscriber,
+    GooseValue,
+    decode_goose_pdu,
+    goose_values_from_dataset,
+)
+from pac_sim.protocols.iec61850.model import IED, DataSet
+
+ReceiveCallback = Callable[[GooseReception], None]
+
+
+@dataclass
+class _ControlBlock:
+    """A GOOSE control block the device publishes, plus its last snapshot."""
+
+    publisher: GoosePublisher
+    dataset: DataSet
+    last_values: list[GooseValue] | None = None
+
+
+@dataclass
+class _Subscription:
+    """A GOOSE stream the device listens to and a callback to react to it."""
+
+    appid: int
+    gocb_ref: str
+    subscriber: GooseSubscriber
+    callback: ReceiveCallback
+
+
+class GooseDevice:
+    """An IEC 61850 device: an :class:`IED` plus the GOOSE it publishes/subscribes.
+
+    Register the control blocks it publishes with :meth:`add_control_block` and
+    the streams it consumes with :meth:`subscribe`, then drive it with
+    :meth:`step` (emit due frames) and :meth:`deliver` (handle an inbound frame).
+    """
+
+    def __init__(self, ied: IED) -> None:
+        self.ied = ied
+        self._blocks: list[_ControlBlock] = []
+        self._subscriptions: list[_Subscription] = []
+
+    @property
+    def name(self) -> str:
+        return self.ied.name
+
+    def add_control_block(
+        self,
+        gocb_ref: str,
+        dataset: DataSet,
+        dataset_ref: str,
+        go_id: str,
+        *,
+        appid: int = DEFAULT_APPID,
+        conf_rev: int = 1,
+        destination: bytes = DEFAULT_DESTINATION,
+        source: bytes = DEFAULT_SOURCE,
+        time_allowed_to_live: int = 2000,
+        vlan_id: int | None = None,
+    ) -> GoosePublisher:
+        """Publish ``dataset`` as a GOOSE control block; returns its publisher."""
+        publisher = GoosePublisher(
+            gocb_ref,
+            dataset_ref,
+            go_id,
+            conf_rev=conf_rev,
+            appid=appid,
+            destination=destination,
+            source=source,
+            time_allowed_to_live=time_allowed_to_live,
+            vlan_id=vlan_id,
+        )
+        self._blocks.append(_ControlBlock(publisher=publisher, dataset=dataset))
+        return publisher
+
+    def subscribe(self, appid: int, gocb_ref: str, on_receive: ReceiveCallback) -> None:
+        """React to GOOSE matching ``appid`` and ``gocb_ref`` via ``on_receive``."""
+        self._subscriptions.append(
+            _Subscription(
+                appid=appid,
+                gocb_ref=gocb_ref,
+                subscriber=GooseSubscriber(appid=appid, gocb_ref=gocb_ref),
+                callback=on_receive,
+            )
+        )
+
+    def step(self, *, timestamp: float | None = None) -> list[bytes]:
+        """Emit one frame per control block.
+
+        A control block whose dataset changed since it was last published sends a
+        state-change frame (``stNum`` bumped, ``sqNum`` reset); an unchanged one
+        sends a heartbeat retransmission (``sqNum`` bumped).
+        """
+        moment = time.time() if timestamp is None else timestamp
+        frames: list[bytes] = []
+        for block in self._blocks:
+            values = goose_values_from_dataset(self.ied, block.dataset)
+            if block.last_values is None or values != block.last_values:
+                frame = block.publisher.publish(values, timestamp=moment)
+                block.last_values = values
+            else:
+                frame = block.publisher.resend()
+            frames.append(frame)
+        return frames
+
+    def deliver(self, frame: bytes) -> list[GooseReception]:
+        """Route an inbound frame to every matching subscription.
+
+        Returns the receptions delivered (empty if nothing subscribed to it).
+        """
+        parsed = GooseFrame.decode(frame)
+        gocb_ref = decode_goose_pdu(parsed.apdu).gocb_ref
+        receptions: list[GooseReception] = []
+        for subscription in self._subscriptions:
+            if subscription.appid == parsed.appid and subscription.gocb_ref == gocb_ref:
+                reception = subscription.subscriber.receive(frame)
+                subscription.callback(reception)
+                receptions.append(reception)
+        return receptions
