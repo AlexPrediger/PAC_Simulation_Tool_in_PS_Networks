@@ -33,5 +33,8 @@ jobs:
       - name: Pyright (strict)
         run: uv run basedpyright
 
+      - name: BVT (smoke — fail fast)
+        run: uv run pytest -m bvt --no-cov
+
       - name: Pytest
         run: uv run pytest

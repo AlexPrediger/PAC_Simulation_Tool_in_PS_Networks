@@ -31,8 +31,9 @@ single line) and add a comment explaining why.
 These same checks are enforced mechanically — the rules above are not optional:
 
 - **GitHub Actions** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs
-  `ruff format --check`, `ruff check`, `basedpyright`, and `pytest` on every push
-  to `main` and every pull request. A red check blocks the merge.
+  `ruff format --check`, `ruff check`, `basedpyright`, the `bvt` smoke suite
+  (fail-fast), then the full `pytest` on every push to `main` and every pull
+  request. A red check blocks the merge.
 - **pre-commit** ([.pre-commit-config.yaml](.pre-commit-config.yaml)) runs
   `ruff format`, `ruff check --fix`, and `basedpyright` on commit, `pytest` on push.
 
@@ -56,6 +57,21 @@ CI is the source of truth; the hooks just catch failures before they reach it.
 - Coverage is reported by default (`--cov=pac_sim`). Do not let a change reduce
   meaningful coverage; add tests for new branches.
 - Prefer small, fast, deterministic unit tests. Use fixtures over duplication.
+
+## Build verification tests (BVT)
+
+BVTs are a minimal, fast **smoke suite** that proves each feature's critical path
+works end to end — a quick gate to catch a fundamentally broken build before
+running everything. They live in [tests/bvt/](tests/bvt/), are tagged with the
+`bvt` marker, and may overlap the detailed tests by design.
+
+- Run only the smoke suite: `uv run pytest -m bvt`
+- Run everything except BVTs: `uv run pytest -m "not bvt"`
+- **Every new protocol/feature ships a small BVT** covering its happy path (e.g.
+  [tests/bvt/test_modbus_bvt.py](tests/bvt/test_modbus_bvt.py): build a device →
+  serve it over TCP → read it back). Keep each BVT tiny and deterministic.
+- Markers are registered in [pyproject.toml](pyproject.toml) and enforced with
+  `--strict-markers`; add new markers there before using them.
 
 ## Linting & formatting
 
