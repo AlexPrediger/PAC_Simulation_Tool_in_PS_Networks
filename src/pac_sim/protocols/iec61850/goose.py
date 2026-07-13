@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import struct
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -184,6 +184,14 @@ def _read_length(data: bytes, offset: int) -> tuple[int, int]:
     return int.from_bytes(data[offset : offset + num], "big"), offset + num
 
 
+def _ascii(content: bytes) -> str:
+    """Decode a VisibleString field, mapping bad bytes to a GOOSE decode error."""
+    try:
+        return content.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise GooseDecodeError(f"non-ASCII string content: {content!r}") from exc
+
+
 def _read_tlv(data: bytes, offset: int) -> tuple[int, bytes, int]:
     if offset >= len(data):
         raise GooseDecodeError("truncated TLV: missing tag")
@@ -234,7 +242,7 @@ def _decode_value(tag: int, content: bytes) -> GooseValue:
             raise GooseDecodeError(f"expected 32-bit float payload, got {len(content)} bytes")
         return GooseValue.float32(struct.unpack(">f", content[1:5])[0])
     if tag == _TAG_VISIBLE_STRING:
-        return GooseValue.visible_string(content.decode("ascii"))
+        return GooseValue.visible_string(_ascii(content))
     if tag == _TAG_UTC_TIME:
         return GooseValue.utc_time(_decode_utc_time(content))
     if tag == _TAG_BIT_STRING:
@@ -318,13 +326,13 @@ def decode_goose_pdu(data: bytes) -> GooseMessage:
     while offset < len(body):
         field_tag, content, offset = _read_tlv(body, offset)
         if field_tag == 0x80:
-            gocb_ref = content.decode("ascii")
+            gocb_ref = _ascii(content)
         elif field_tag == 0x81:
             tal = int.from_bytes(content, "big", signed=False)
         elif field_tag == 0x82:
-            dataset_ref = content.decode("ascii")
+            dataset_ref = _ascii(content)
         elif field_tag == 0x83:
-            go_id = content.decode("ascii")
+            go_id = _ascii(content)
         elif field_tag == 0x84:
             timestamp = _decode_utc_time(content)
         elif field_tag == 0x85:
@@ -513,13 +521,27 @@ class GooseSubscriber:
 
     Optionally filter by APPID and/or gocbRef; a frame that does not match a
     configured filter raises :class:`GooseDecodeError`.
+
+    The subscriber also tracks liveness: each publisher promises the next frame
+    within its ``timeAllowedToLive``, so :meth:`is_stale` reports when that
+    deadline has passed (or nothing has been received yet). ``clock`` is the
+    monotonic time source in seconds and can be injected for testing.
     """
 
-    def __init__(self, *, appid: int | None = None, gocb_ref: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        appid: int | None = None,
+        gocb_ref: str | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.appid = appid
         self.gocb_ref = gocb_ref
         self.last_st_num: int | None = None
         self.last_sq_num: int | None = None
+        self._clock = clock
+        self._last_seen: float | None = None
+        self._tal_seconds: float | None = None
 
     def receive(self, frame: bytes) -> GooseReception:
         parsed = GooseFrame.decode(frame)
@@ -535,7 +557,19 @@ class GooseSubscriber:
         state_changed = self.last_st_num is not None and message.st_num != self.last_st_num
         self.last_st_num = message.st_num
         self.last_sq_num = message.sq_num
+        self._last_seen = self._clock()
+        self._tal_seconds = message.time_allowed_to_live / 1000.0
         return GooseReception(message=message, state_changed=state_changed)
+
+    def is_stale(self) -> bool:
+        """Whether the publisher's ``timeAllowedToLive`` has elapsed.
+
+        True before the first frame is received, and once more than
+        ``timeAllowedToLive`` has passed since the last one.
+        """
+        if self._last_seen is None or self._tal_seconds is None:
+            return True
+        return self._clock() - self._last_seen > self._tal_seconds
 
 
 # -- bridge to the information model ----------------------------------------

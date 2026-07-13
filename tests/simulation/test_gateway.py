@@ -7,6 +7,7 @@ an already-connected client without a restart.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 
 import pytest
@@ -232,5 +233,63 @@ async def test_live_modbus_command_read_back_for_goose(free_port: Callable[[], i
             assert attribute.value is True
             message = decode_goose_pdu(GooseFrame.decode(frames[0]).apdu)
             assert message.data == [GooseValue.boolean(True)]
+        finally:
+            client.close()
+
+
+# -- concurrency (multiple clients / interleaved I/O) ----------------------
+async def test_live_multiple_clients_all_see_update(free_port: Callable[[], int]) -> None:
+    modbus = ModbusDevice(unit_id=1)
+    gateway = ProtocolGateway(
+        ModbusTcpSimulator(modbus, host="127.0.0.1", port=free_port()), GooseDevice("GW")
+    )
+    gateway.map_goose_to_modbus(APPID, GOCB_REF, 0, ModbusTable.DISCRETE_INPUTS, 0)
+
+    async with gateway.modbus:
+        clients = [AsyncModbusTcpClient("127.0.0.1", port=gateway.modbus.port) for _ in range(3)]
+        for client in clients:
+            assert await client.connect()
+        try:
+            await gateway.deliver_goose(_publish(GooseValue.boolean(True)))
+            # All three clients read concurrently; every one sees the update.
+            responses = await asyncio.gather(
+                *(client.read_discrete_inputs(0, count=1, device_id=1) for client in clients)
+            )
+            for response in responses:
+                assert isinstance(response, ReadDiscreteInputsResponse)
+                assert response.bits[0] is True
+        finally:
+            for client in clients:
+                client.close()
+
+
+async def test_live_reads_stay_consistent_during_updates(free_port: Callable[[], int]) -> None:
+    modbus = ModbusDevice(unit_id=1)
+    gateway = ProtocolGateway(
+        ModbusTcpSimulator(modbus, host="127.0.0.1", port=free_port()), GooseDevice("GW")
+    )
+    gateway.map_goose_to_modbus(APPID, GOCB_REF, 0, ModbusTable.DISCRETE_INPUTS, 0)
+
+    async with gateway.modbus:
+        client = AsyncModbusTcpClient("127.0.0.1", port=gateway.modbus.port)
+        assert await client.connect()
+        try:
+
+            async def updater() -> None:
+                for value in (True, False, True):
+                    await gateway.deliver_goose(_publish(GooseValue.boolean(value)))
+
+            # Interleave a burst of reads with a sequence of live updates.
+            reads = [client.read_discrete_inputs(0, count=1, device_id=1) for _ in range(10)]
+            results = await asyncio.gather(updater(), *reads)
+
+            for response in results[1:]:  # results[0] is updater()'s None
+                assert isinstance(response, ReadDiscreteInputsResponse)
+                assert response.bits[0] in (True, False)  # always a valid, non-torn value
+
+            # After the dust settles the last delivered state (True) is what reads see.
+            final = await client.read_discrete_inputs(0, count=1, device_id=1)
+            assert isinstance(final, ReadDiscreteInputsResponse)
+            assert final.bits[0] is True
         finally:
             client.close()

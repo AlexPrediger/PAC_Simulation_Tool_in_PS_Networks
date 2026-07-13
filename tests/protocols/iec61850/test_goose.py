@@ -284,6 +284,27 @@ def test_subscriber_rejects_wrong_gocb_ref() -> None:
         sub.receive(pub.publish([GooseValue.boolean(True)], timestamp=1.0))
 
 
+def test_subscriber_is_stale_before_any_frame() -> None:
+    assert GooseSubscriber().is_stale() is True
+
+
+def test_subscriber_staleness_follows_time_allowed_to_live() -> None:
+    now = [100.0]
+    sub = GooseSubscriber(clock=lambda: now[0])
+    pub = GoosePublisher("g", "d", "id", time_allowed_to_live=2000)  # 2 s
+
+    sub.receive(pub.publish([GooseValue.boolean(True)], timestamp=1.0))
+    now[0] = 101.0  # 1 s later, within TAL
+    assert sub.is_stale() is False
+
+    now[0] = 102.5  # 2.5 s later, past TAL
+    assert sub.is_stale() is True
+
+    # A fresh frame revives it.
+    sub.receive(pub.resend())
+    assert sub.is_stale() is False
+
+
 # -- bridge from the information model --------------------------------------
 def test_goose_values_from_dataset_maps_basic_types() -> None:
     ied = IED("SIM")
