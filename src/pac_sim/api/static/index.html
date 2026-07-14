@@ -13,7 +13,16 @@
     </header>
     <main>
       <div id="left">
-        <details open>
+        <div class="create" style="margin-bottom: 14px;">
+          <b>Preset test setups</b>
+          <div class="row" style="margin-top: 8px;">
+            <select id="scenario" onchange="updateScenarioDesc()"></select>
+            <button class="primary" onclick="loadScenario()">Load</button>
+            <button class="danger" onclick="clearAll()">Clear all</button>
+          </div>
+          <div class="hint" id="scenario-desc"></div>
+        </div>
+        <details>
           <summary>Create devices</summary>
           <div style="display:grid; grid-template-columns: repeat(auto-fill,minmax(260px,1fr)); gap:12px; margin-top:12px;">
             <div class="create">

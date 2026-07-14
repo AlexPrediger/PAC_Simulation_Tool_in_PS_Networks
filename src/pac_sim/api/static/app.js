@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let devices = [];
 let timeline = [];
+let scenarioList = [];
 
 async function api(method, path, body) {
   const opt = { method, headers: { "Content-Type": "application/json" } };
@@ -21,6 +22,13 @@ function escapeHtml(s) {
 }
 
 function addEvent(ev) {
+  if (ev.type === "reset") {
+    timeline = [];
+    $("log").innerHTML = "";
+    scheduleSeq(true);
+    scheduleRefresh(true);
+    return;
+  }
   timeline.push(ev);
   if (timeline.length > 600) timeline.shift();
   const log = $("log");
@@ -216,6 +224,26 @@ async function createGateway() {
   return guard(async () => { await api("POST", "/api/devices/gateway", { name, goose_id, modbus_id, mappings, poll_interval_ms }); $("w-name").value = ""; $("w-maps").value = ""; }, "w-err");
 }
 
+/* ---- Preset scenarios --------------------------------------------------- */
+async function loadScenarios() {
+  scenarioList = await api("GET", "/api/scenarios");
+  $("scenario").innerHTML = scenarioList.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
+  updateScenarioDesc();
+}
+function updateScenarioDesc() {
+  const s = scenarioList.find((x) => x.id === $("scenario").value);
+  $("scenario-desc").textContent = s ? s.description : "";
+}
+async function loadScenario() {
+  const id = $("scenario").value;
+  if (devices.length && !confirm("Replace the current devices with this preset?")) return;
+  return guard(() => api("POST", `/api/scenarios/${id}`));
+}
+async function clearAll() {
+  if (devices.length && !confirm("Delete all devices?")) return;
+  return guard(() => api("POST", "/api/reset"));
+}
+
 /* ---- Live sequence diagram + device internal state ---------------------- */
 const SEQ_TYPES = new Set([
   "goose.published", "goose.delivered", "gateway.rx", "gateway.bridge",
@@ -354,6 +382,7 @@ function connect() {
   ws.onmessage = (m) => addEvent(JSON.parse(m.data));
 }
 
+loadScenarios();
 refresh();
 connect();
 setInterval(() => scheduleSeq(false), 500); // keep the "age since publish" / staleness live

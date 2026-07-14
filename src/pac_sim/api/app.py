@@ -27,6 +27,7 @@ from pac_sim.simulation.runtime import (
     Signal,
     SimulationRuntime,
 )
+from pac_sim.simulation.scenarios import SCENARIOS, load_scenario
 
 _STATIC_DIR = Path(__file__).parent / "static"
 _INDEX = _STATIC_DIR / "index.html"
@@ -54,6 +55,23 @@ async def list_devices(runtime: RuntimeDep) -> list[dict[str, Json]]:
 @router.get("/api/events", response_model=None)
 async def list_events(runtime: RuntimeDep) -> list[dict[str, Json]]:
     return [event.to_dict() for event in runtime.events.history()]
+
+
+@router.get("/api/scenarios", response_model=None)
+async def list_scenarios() -> list[dict[str, Json]]:
+    return [{"id": s.id, "name": s.name, "description": s.description} for s in SCENARIOS.values()]
+
+
+@router.post("/api/scenarios/{scenario_id}", response_model=None)
+async def load_scenario_endpoint(runtime: RuntimeDep, scenario_id: str) -> dict[str, Json]:
+    await load_scenario(runtime, scenario_id)
+    return {"ok": True}
+
+
+@router.post("/api/reset", response_model=None)
+async def reset(runtime: RuntimeDep) -> dict[str, Json]:
+    await runtime.reset()
+    return {"ok": True}
 
 
 @router.post("/api/devices/goose", response_model=None)

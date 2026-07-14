@@ -128,3 +128,19 @@ def test_delete_removes_device(client: TestClient) -> None:
     mb = client.post("/api/devices/modbus", json={"name": "MB"}).json()["id"]
     assert client.delete(f"/api/devices/{mb}").status_code == 200
     assert client.get("/api/devices").json() == []
+
+
+def test_scenarios_list_and_load(client: TestClient) -> None:
+    scenarios = client.get("/api/scenarios").json()
+    assert scenarios and all("id" in s and "name" in s for s in scenarios)
+
+    assert client.post("/api/scenarios/goose-to-modbus").status_code == 200
+    names = {d["name"] for d in client.get("/api/devices").json()}
+    assert names == {"RELAY", "BREAKER", "SCADA-MB", "GW"}
+
+    assert client.post("/api/reset").status_code == 200
+    assert client.get("/api/devices").json() == []
+
+
+def test_unknown_scenario_returns_400(client: TestClient) -> None:
+    assert client.post("/api/scenarios/nope").status_code == 400
