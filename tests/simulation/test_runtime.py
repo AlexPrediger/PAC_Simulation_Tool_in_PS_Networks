@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import cast
 
 import pytest
 
@@ -271,6 +272,32 @@ async def test_delete_stops_and_removes_device() -> None:
     await runtime.delete_device(mb)
     assert _by_id(runtime) == {}
     assert "device.deleted" in _types(runtime)
+
+
+def test_set_signal_validates_type_strictly() -> None:
+    runtime = SimulationRuntime()
+    dev = runtime.create_goose_device(
+        "D",
+        [Signal("flag", "bool", False), Signal("count", "int", 0), Signal("mag", "float", 0.0)],
+        [],
+    )
+    # Valid — including the one allowed widening (int -> float).
+    runtime.set_signal(dev, "flag", True)
+    runtime.set_signal(dev, "count", 7)
+    runtime.set_signal(dev, "mag", 2)
+    raw = cast(list[dict[str, Json]], _by_id(runtime)[dev]["signals"])
+    values = {str(s["name"]): s["value"] for s in raw}
+    assert values["flag"] is True
+    assert values["count"] == 7
+    assert isinstance(values["mag"], float) and values["mag"] == 2.0
+
+    # Mismatches raise instead of silently converting.
+    with pytest.raises(DeviceError):
+        runtime.set_signal(dev, "flag", 5)  # int into bool
+    with pytest.raises(DeviceError):
+        runtime.set_signal(dev, "count", 3.9)  # float into int (no truncation)
+    with pytest.raises(DeviceError):
+        runtime.set_signal(dev, "mag", True)  # bool into float
 
 
 def test_set_unknown_signal_raises() -> None:

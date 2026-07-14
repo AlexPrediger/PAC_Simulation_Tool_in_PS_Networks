@@ -68,6 +68,13 @@ def test_create_start_publish_delivers_between_devices(client: TestClient) -> No
     assert "goose.delivered" in types
 
 
+def test_set_signal_type_mismatch_returns_400(client: TestClient) -> None:
+    relay = _make_goose(client, "RELAY", signals=[{"name": "trip", "kind": "bool", "value": False}])
+    response = client.post(f"/api/devices/goose/{relay}/signal", json={"name": "trip", "value": 5})
+    assert response.status_code == 400
+    assert "bool" in response.json()["detail"]
+
+
 def test_publish_on_stopped_device_returns_400(client: TestClient) -> None:
     relay = _make_goose(client, "RELAY", signals=[{"name": "trip", "kind": "bool", "value": True}])
     response = client.post(f"/api/devices/goose/{relay}/publish")

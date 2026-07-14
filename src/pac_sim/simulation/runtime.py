@@ -152,6 +152,27 @@ def _goose_value_json(value: GooseValue) -> Json:
     return value.value
 
 
+def _validate_signal(kind: SignalKind, name: str, value: bool | int | float) -> bool | int | float:
+    """Enforce a value matches its signal's declared type.
+
+    Strict — a mismatch raises rather than silently converting — with the one
+    lossless widening allowed: an ``int`` is accepted where a ``float`` is
+    declared (``2`` → ``2.0``). ``bool`` is checked first since it subclasses
+    ``int`` in Python.
+    """
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise DeviceError(f"signal {name!r} is bool, got {type(value).__name__} {value!r}")
+        return value
+    if kind == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise DeviceError(f"signal {name!r} is int, got {type(value).__name__} {value!r}")
+        return value
+    if isinstance(value, bool):  # value is otherwise int | float here
+        raise DeviceError(f"signal {name!r} is float, got bool {value!r}")
+    return float(value)
+
+
 class _GooseNode:
     """A managed GOOSE IED: its model, control block, and subscriptions."""
 
@@ -184,14 +205,16 @@ class _GooseNode:
                 self.gocb_ref, self.dataset, self.dataset_ref, name, appid=appid
             )
 
-    def set_signal(self, name: str, value: bool | int | float) -> None:
+    def set_signal(self, name: str, value: bool | int | float) -> bool | int | float:
         signal = next((s for s in self.signals if s.name == name), None)
         if signal is None:
             raise DeviceError(f"device {self.name!r} has no signal {name!r}")
-        signal.value = value
+        validated = _validate_signal(signal.kind, name, value)
+        signal.value = validated
         attribute = self.ied.resolve(f"LD0/GGIO1.{name}.stVal")
         assert isinstance(attribute, DataAttribute)
-        attribute.value = value
+        attribute.value = validated
+        return validated
 
     def refresh_from_model(self) -> None:
         """Sync the displayed signal values from the IED model.
@@ -542,8 +565,8 @@ class SimulationRuntime:
     # -- GOOSE actions -----------------------------------------------------
     def set_signal(self, device_id: str, name: str, value: bool | int | float) -> None:
         node = self._require_goose(device_id)
-        node.set_signal(name, value)
-        self.events.emit("signal.set", f"{node.name}.{name} = {value}", device=device_id)
+        stored = node.set_signal(name, value)
+        self.events.emit("signal.set", f"{node.name}.{name} = {stored}", device=device_id)
 
     async def publish(self, device_id: str) -> None:
         node = self._require_goose(device_id)

@@ -43,8 +43,15 @@ function addEvent(ev) {
   scheduleRefresh(structural);
 }
 
+// Guard against out-of-order responses: several device fetches can be in flight
+// at once (event-driven + after actions), and a slow earlier one must not
+// clobber a newer one — e.g. a mid-reset snapshot overwriting the cleared list.
+let _refreshSeq = 0;
 async function doRefresh(withSelectors) {
-  devices = await api("GET", "/api/devices");
+  const seq = ++_refreshSeq;
+  const data = await api("GET", "/api/devices");
+  if (seq !== _refreshSeq) return; // superseded by a newer refresh
+  devices = data;
   renderCards();
   if (withSelectors) renderSelectors();
   scheduleSeq(false);
@@ -119,10 +126,19 @@ function cardHtml(d) {
   return `<div class="card">${head}${body}${life}</div>`;
 }
 
+function signalInput(d, s) {
+  const id = `sig-${d.id}-${s.name}`;
+  if (s.kind === "bool") {
+    return `<select id="${id}"><option value="true" ${s.value ? "selected" : ""}>true</option>` +
+      `<option value="false" ${s.value ? "" : "selected"}>false</option></select>`;
+  }
+  return `<input type="number" step="${s.kind === "int" ? "1" : "any"}" id="${id}" value="${s.value}" />`;
+}
+
 function gooseBody(d) {
   const sigs = d.signals.map((s) => `
     <div class="sig"><span class="n">${escapeHtml(s.name)}</span>
-      <input id="sig-${d.id}-${s.name}" value="${s.value}" />
+      ${signalInput(d, s)}
       <button onclick="setSignal('${d.id}','${s.name}')">Set</button>
       <span class="meta">${s.kind}</span></div>`).join("");
   const subs = (d.subscriptions || []).map((id) => nameOf(id)).join(", ") || "—";
@@ -174,13 +190,21 @@ async function act(id, what) {
 }
 async function del(id) { return guard(() => api("DELETE", `/api/devices/${id}`)); }
 
-function parseValue(raw) {
-  if (raw === "true") return true; if (raw === "false") return false;
-  if (raw !== "" && !isNaN(Number(raw))) return Number(raw);
-  return raw;
+function signalKind(id, name) {
+  const d = devices.find((x) => x.id === id);
+  const s = d && d.signals ? d.signals.find((x) => x.name === name) : null;
+  return s ? s.kind : "float";
 }
 async function setSignal(id, name) {
-  const value = parseValue($(`sig-${id}-${name}`).value);
+  const raw = $(`sig-${id}-${name}`).value;
+  const kind = signalKind(id, name);
+  let value;
+  if (kind === "bool") {
+    value = raw === "true";
+  } else {
+    value = kind === "int" ? Math.trunc(Number(raw)) : Number(raw);
+    if (!Number.isFinite(value)) { alert(`${name}: enter a ${kind}`); return; }
+  }
   return guard(() => api("POST", `/api/devices/goose/${id}/signal`, { name, value }));
 }
 
@@ -198,10 +222,15 @@ async function mbRead(id) {
 
 async function createGoose() {
   const name = $("g-name").value.trim();
+  const KINDS = ["bool", "int", "float"];
+  let bad = null;
   const signals = $("g-signals").value.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
-    const [n, kind] = s.split(":").map((x) => x.trim());
-    return { name: n, kind: kind || "bool", value: kind === "bool" ? false : 0 };
+    const [n, rawKind] = s.split(":").map((x) => x.trim());
+    const kind = rawKind || "bool";
+    if (!KINDS.includes(kind)) bad = kind;
+    return { name: n, kind, value: kind === "bool" ? false : 0 };
   });
+  if (bad !== null) { $("g-err").textContent = `unknown type "${bad}" — use bool, int or float`; return; }
   const subscribes_to = Array.from($("g-subs").selectedOptions).map((o) => o.value);
   return guard(async () => { await api("POST", "/api/devices/goose", { name, signals, subscribes_to }); $("g-name").value = ""; $("g-signals").value = ""; }, "g-err");
 }
