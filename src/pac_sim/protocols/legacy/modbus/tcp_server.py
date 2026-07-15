@@ -1,9 +1,10 @@
-"""Modbus TCP server backed by a :class:`ModbusDevice`, built on pymodbus.
+"""Modbus TCP server backed by a `ModbusDevice`, built
+on pymodbus.
 
-Converts the transport-agnostic device model into a pymodbus ``SimDevice`` and
-serves it over TCP. Once the server is running, pymodbus owns the live register
-store; the :class:`ModbusDevice` defines the device's tables and their initial
-values (and stays useful on its own for non-networked simulation and tests).
+Converts the transport-agnostic device model into a pymodbus ``SimDevice`` and serves it over TCP.
+Once the server is running, pymodbus owns the live register store; the `ModbusDevice` defines the
+device's tables and their initial values (and stays useful on its own for non-networked simulation
+and tests).
 """
 
 from __future__ import annotations
@@ -40,12 +41,23 @@ def _register_simdata(block: DataBlock) -> list[SimData]:
 
 
 def build_sim_device(device: ModbusDevice) -> SimDevice:
-    """Convert a :class:`ModbusDevice` into a pymodbus ``SimDevice``.
+    """Convert a `ModbusDevice` into a pymodbus
+    ``SimDevice``.
 
-    Each of the four data tables is materialized in full — preserving current
-    values — as the distinct (coils, discrete inputs, holding registers, input
-    registers) blocks pymodbus expects, so size the device's blocks to what you
-    actually need before serving.
+    Each of the four data tables is materialized in full — preserving current values — as the
+    distinct (coils, discrete inputs, holding registers, input registers) blocks pymodbus expects,
+    so size the device's blocks to what you actually need before serving.
+
+    Example:
+        Every table must have at least one address:
+
+        ```pycon
+        >>> build_sim_device(ModbusDevice(coil_count=0))  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: cannot serve a device with empty data table(s): coils; ...
+
+        ```
 
     Raises:
         ValueError: if any data table is empty; pymodbus requires every table to
@@ -75,14 +87,29 @@ def build_sim_device(device: ModbusDevice) -> SimDevice:
 
 
 class ModbusTcpSimulator:
-    """Serve a :class:`ModbusDevice` over Modbus TCP using pymodbus.
+    """Serve a `ModbusDevice` over Modbus TCP using
+    pymodbus.
 
-    Use as an async context manager (starts on enter, stops on exit)::
+    Use as an async context manager (starts on enter, stops on exit):
 
-        async with ModbusTcpSimulator(device, port=5020):
-            ...  # server is listening
+    ```python
+    async with ModbusTcpSimulator(device, port=5020):
+        ...  # server is listening
+    ```
 
-    or drive the lifecycle explicitly with :meth:`start` / :meth:`stop`.
+    or drive the lifecycle explicitly with `ModbusTcpSimulator.start` / `ModbusTcpSimulator.stop`.
+
+    Offline (before `ModbusTcpSimulator.start`, or after `ModbusTcpSimulator.stop`) the accessors
+    fall back to the backing device model, so it is usable without binding a socket:
+
+    ```pycon
+    >>> import asyncio
+    >>> sim = ModbusTcpSimulator(ModbusDevice(unit_id=1), port=5020)
+    >>> asyncio.run(sim.set_holding_registers(0, [42]))
+    >>> asyncio.run(sim.get_holding_registers(0, 1))
+    [42]
+
+    ```
     """
 
     def __init__(
@@ -116,7 +143,7 @@ class ModbusTcpSimulator:
         self._server = None
 
     # -- live read / write -------------------------------------------------
-    # These keep the backing :class:`ModbusDevice` in sync and, while the server
+    # These keep the backing ModbusDevice in sync and, while the server
     # is running, read from / write to pymodbus's *live* datastore — so a change
     # is seen by already-connected clients without restarting the server. When
     # the server is stopped they fall back to the device model.

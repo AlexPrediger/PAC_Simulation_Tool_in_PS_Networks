@@ -1,7 +1,7 @@
 """Modbus device model and TCP server for simulating Modbus communication.
 
-A transport-agnostic model of a Modbus server/slave (:class:`ModbusDevice`)
-plus a pymodbus-backed :class:`ModbusTcpSimulator` that serves it over TCP.
+A transport-agnostic model of a Modbus server/slave (`ModbusDevice`) plus a pymodbus-backed
+`ModbusTcpSimulator` that serves it over TCP.
 """
 
 from pac_sim.protocols.legacy.modbus.data_block import DataBlock

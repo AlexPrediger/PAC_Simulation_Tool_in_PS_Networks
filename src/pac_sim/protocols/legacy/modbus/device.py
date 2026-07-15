@@ -1,10 +1,9 @@
 """In-memory Modbus device (server / slave) model.
 
-This models the *data* side of a Modbus device — the four standard data tables
-and the read/write operations behind the common function codes — independent of
-any transport (TCP or RTU). A later communication layer decodes a request PDU,
-calls the matching method here, and encodes the response, translating a raised
-:class:`ModbusError` into an exception response.
+This models the *data* side of a Modbus device — the four standard data tables and the read/write
+operations behind the common function codes — independent of any transport (TCP or RTU). A later
+communication layer decodes a request PDU, calls the matching method here, and encodes the
+response, translating a raised `ModbusError` into an exception response.
 """
 
 from __future__ import annotations
@@ -30,7 +29,8 @@ MAX_UNIT_ID = 255
 
 
 class FunctionCode(IntEnum):
-    """Modbus function codes handled by :class:`ModbusDevice`."""
+    """Modbus function codes handled by
+    `ModbusDevice`."""
 
     READ_COILS = 0x01
     READ_DISCRETE_INPUTS = 0x02
@@ -45,11 +45,33 @@ class FunctionCode(IntEnum):
 class ModbusDevice:
     """A single Modbus server / slave identified by ``unit_id``.
 
-    The four data tables are exposed as public :class:`DataBlock` attributes.
-    Use the ``read_*`` / ``write_*`` methods to exercise Modbus function-code
-    semantics with validation. Drive the device's own inputs from a simulation
-    by writing the blocks directly (e.g. ``device.input_registers.set(...)``),
-    since discrete inputs and input registers have no write function code.
+    The four data tables are exposed as public `DataBlock` attributes. Use the ``read_*`` /
+    ``write_*`` methods to exercise Modbus function-code semantics with validation. Drive the
+    device's own inputs from a simulation by writing the blocks directly (e.g.
+    ``device.input_registers.set(...)``), since discrete inputs and input registers have no write
+    function code.
+
+    Example:
+        ```pycon
+        >>> device = ModbusDevice(unit_id=1)
+        >>> device.write_multiple_registers(0, [230, 231])
+        >>> device.read_holding_registers(0, 2)
+        [230, 231]
+        >>> device.write_single_coil(3, True)
+        >>> device.read_coils(3, 1)
+        [True]
+
+        ```
+
+        Discrete inputs and input registers have no write function code, so
+        drive them from a simulation by writing the block directly:
+
+        ```pycon
+        >>> device.input_registers.set(0, [400])
+        >>> device.read_input_registers(0, 1)
+        [400]
+
+        ```
     """
 
     __slots__ = (

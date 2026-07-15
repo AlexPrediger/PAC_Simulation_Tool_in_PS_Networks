@@ -1,15 +1,13 @@
 """A cohesive GOOSE device binding an information model to its communication.
 
-:class:`IED` (in :mod:`~pac_sim.protocols.iec61850.model`) is just the data
-model — a device's object tree. A real IEC 61850 device also *publishes* some
-datasets as GOOSE control blocks and *subscribes* to others, reacting to what it
-receives. :class:`GooseDevice` composes those concerns: one instance per
+`IED` (in ``pac_sim.protocols.iec61850.model``) is just the data model — a device's object tree. A
+real IEC 61850 device also *publishes* some datasets as GOOSE control blocks and *subscribes* to
+others, reacting to what it receives. `GooseDevice` composes those concerns: one instance per
 physical IED, owning its control blocks and subscriptions.
 
-Publishers pull their values straight from the device's own :class:`DataSet`s,
-so mutating the model (e.g. ``trip.value = True``) and calling :meth:`step` is
-all it takes to emit the right GOOSE — a state-change frame when a dataset
-changed, a heartbeat retransmission otherwise.
+Publishers pull their values straight from the device's own `DataSet`s, so mutating the model (e.g.
+``trip.value = True``) and calling `GooseDevice.step` is all it takes to emit the right GOOSE — a
+state-change frame when a dataset changed, a heartbeat retransmission otherwise.
 """
 
 from __future__ import annotations
@@ -55,15 +53,42 @@ class _Subscription:
 
 
 class GooseDevice:
-    """An IEC 61850 device: an :class:`IED` plus the GOOSE it publishes/subscribes.
+    """An IEC 61850 device: an `IED` plus the GOOSE it
+    publishes/subscribes.
 
-    Register the control blocks it publishes with :meth:`add_control_block` and
-    the streams it consumes with :meth:`subscribe`, then drive it with
-    :meth:`step` (emit due frames) and :meth:`deliver` (handle an inbound frame).
+    Register the control blocks it publishes with `GooseDevice.add_control_block` and the streams
+    it consumes with `GooseDevice.subscribe`, then drive it with `GooseDevice.step` (emit due
+    frames) and `GooseDevice.deliver` (handle an inbound frame).
+
+    Example:
+        Build an IED with one boolean, publish it, then flip it and observe the
+        state-change framing (``stNum`` bumps, ``sqNum`` resets):
+
+        ```pycon
+        >>> from pac_sim.protocols.iec61850.model import (
+        ...     BasicType, DataAttribute, DataObject, FunctionalConstraint,
+        ...     LogicalDevice, LogicalNode,
+        ... )
+        >>> ied = IED("Relay")
+        >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+        >>> trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        >>> _ = ln.add(DataObject("Trip")).add(trip)
+        >>> dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+        >>> device = GooseDevice(ied)
+        >>> cb = device.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
+        >>> _ = device.step(timestamp=0.0)       # first publish (stNum=1, sqNum=0)
+        >>> trip.value = True
+        >>> frames = device.step(timestamp=1.0)  # value changed -> new state
+        >>> message = decode_goose_pdu(GooseFrame.decode(frames[0]).apdu)
+        >>> (message.st_num, message.sq_num)
+        (2, 0)
+
+        ```
     """
 
     def __init__(self, ied: IED | str) -> None:
-        """Wrap an :class:`IED`, or a name for a fresh empty one to build up later."""
+        """Wrap an `IED`, or a name for a fresh empty one to
+        build up later."""
         self.ied = IED(ied) if isinstance(ied, str) else ied
         self._blocks: list[_ControlBlock] = []
         self._subscriptions: list[_Subscription] = []
@@ -115,9 +140,9 @@ class GooseDevice:
     def step(self, *, timestamp: float | None = None) -> list[bytes]:
         """Emit one frame per control block.
 
-        A control block whose dataset changed since it was last published sends a
-        state-change frame (``stNum`` bumped, ``sqNum`` reset); an unchanged one
-        sends a heartbeat retransmission (``sqNum`` bumped).
+        A control block whose dataset changed since it was last published sends a state-change
+        frame (``stNum`` bumped, ``sqNum`` reset); an unchanged one sends a heartbeat
+        retransmission (``sqNum`` bumped).
         """
         moment = time.time() if timestamp is None else timestamp
         frames: list[bytes] = []

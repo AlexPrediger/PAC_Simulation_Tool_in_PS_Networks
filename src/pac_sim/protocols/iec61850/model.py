@@ -1,19 +1,35 @@
 """IEC 61850 information model.
 
-A compact, transport-agnostic model of the IEC 61850 object hierarchy
-(IEC 61850-7-x): a server / IED contains logical devices, each containing
-logical nodes, each containing data objects, which in turn contain data
-attributes (the addressable leaf values). Every leaf carries a functional
+A compact, transport-agnostic model of the IEC 61850 object hierarchy (IEC 61850-7-x): a server /
+IED contains logical devices, each containing logical nodes, each containing data objects, which in
+turn contain data attributes (the addressable leaf values). Every leaf carries a functional
 constraint (FC) and a basic type.
 
-Objects are addressed with the standard object-reference syntax
-``LDName/LNName.DoName.DaName`` (dotted path). Datasets collect an ordered list
-of such references; a GOOSE control block later publishes their values (see
-:mod:`pac_sim.protocols.iec61850.goose`).
+Objects are addressed with the standard object-reference syntax ``LDName/LNName.DoName.DaName``
+(dotted path). Datasets collect an ordered list of such references; a GOOSE control block later
+publishes their values (see ``pac_sim.protocols.iec61850.goose``).
 
-The model here is deliberately independent of any wire encoding — it stays
-useful for non-networked simulation and tests, mirroring how the Modbus device
-model is kept separate from its TCP server.
+The model here is deliberately independent of any wire encoding — it stays useful for non-networked
+simulation and tests, mirroring how the Modbus device model is kept separate from its TCP server.
+
+Example:
+    Build a small model, resolve a leaf by its object reference, and expand a
+    dataset to the attribute values a GOOSE frame would carry:
+
+    ```pycon
+    >>> ied = IED("Relay")
+    >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+    >>> pos = ln.add(DataObject("Pos"))
+    >>> stval = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+    >>> _ = pos.add(stval)
+    >>> stval.value = True
+    >>> ied.resolve("LD0/XCBR1.Pos.stVal").value
+    True
+    >>> dataset = DataSet("DS", ["LD0/XCBR1.Pos.stVal"])
+    >>> [(leaf.name, leaf.value) for leaf in dataset.leaves(ied)]
+    [('stVal', True)]
+
+    ```
 """
 
 from __future__ import annotations
@@ -118,6 +134,16 @@ class IED:
     def resolve(self, reference: str) -> DataNode:
         """Resolve an object reference ``LDName/LNName.DoName[.DaName...]``.
 
+        Example:
+            ```pycon
+            >>> ied = IED("Relay")
+            >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+            >>> _ = ln.add(DataObject("Pos"))
+            >>> ied.resolve("LD0/XCBR1.Pos").name
+            'Pos'
+
+            ```
+
         Raises:
             ObjectNotFoundError: if any segment of the path does not exist, or
                 the reference is malformed (missing ``/`` or data object).
@@ -161,10 +187,9 @@ DataNode = DataObject | DataAttribute
 class DataSet:
     """An ordered collection of object references published together.
 
-    Members are object references into an :class:`IED`. A reference may point at
-    a :class:`DataAttribute` (a single value) or a :class:`DataObject` (a
-    structure of its descendant attributes), matching how FCDA/FCD dataset
-    entries work in IEC 61850.
+    Members are object references into an `IED`. A reference may point at a `DataAttribute` (a
+    single value) or a `DataObject` (a structure of its descendant attributes), matching how
+    FCDA/FCD dataset entries work in IEC 61850.
     """
 
     name: str

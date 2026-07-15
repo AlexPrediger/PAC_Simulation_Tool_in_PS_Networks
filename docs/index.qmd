@@ -1,0 +1,50 @@
+---
+title: "pac-sim"
+subtitle: "Communication in power supply networks — legacy protocols and IEC 61850"
+---
+
+**pac-sim** is a simulation and demonstration tool for communication in power
+supply networks: emulation of legacy serial protocols (Modbus, IEC 60870-5-10x)
+alongside Ethernet-based IEC 61850 (GOOSE) communication, plus a gateway that
+bridges the two — the substation data-concentrator role.
+
+Each protocol is modelled in two layers: a pure, transport-agnostic **data
+model** (usable in tests and offline simulation) and a **transport** that puts
+it on the wire.
+
+## Layout
+
+| Area | Package | What it holds |
+|------|---------|---------------|
+| Modbus | `pac_sim.protocols.legacy.modbus` | Device/table model + pymodbus TCP server |
+| IEC 61850 model | `pac_sim.protocols.iec61850.model` | IED object hierarchy and datasets |
+| GOOSE | `pac_sim.protocols.iec61850.goose` | APDU codec, framing, publisher/subscriber |
+| Gateway | `pac_sim.simulation.gateway` | Modbus ↔ GOOSE value bridge |
+| Runtime | `pac_sim.simulation.runtime` | UI-facing device registry and event bus |
+
+See the [API Reference](reference/index.qmd) for the full surface. Every class
+and function there carries a runnable example (they are executed as doctests in
+CI, so they stay correct).
+
+## Building these docs
+
+```bash
+uv sync                 # installs quartodoc (a dev dependency)
+cd docs
+uv run quartodoc build  # generate reference/*.qmd from the docstrings
+quarto preview          # live-reloading local site (needs the Quarto CLI)
+```
+
+`quarto render` writes the static site to `docs/_site/`.
+
+Cross-references are automatic: any inline-code span in a docstring that names a
+documented symbol — `` `ProtocolGateway` ``, `` `GooseDevice.step` `` — is turned
+into a link by the vendored `interlinks` filter (`autolink: true`, plus
+`aliases` that strip the package prefix). No `quarto add` and no special link
+syntax needed.
+
+> **Windows note:** `quartodoc build` writes UTF-8 files (the docstrings contain
+> `→`/`↔`), so run it with `PYTHONUTF8=1` set — e.g. `set PYTHONUTF8=1` (cmd) or
+> `$env:PYTHONUTF8=1` (PowerShell) — otherwise it fails on the default cp1252
+> code page.
+

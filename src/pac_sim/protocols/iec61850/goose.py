@@ -1,22 +1,44 @@
 """GOOSE (Generic Object Oriented Substation Event), IEC 61850-8-1.
 
-GOOSE is the Ethernet-based publish/subscribe mechanism IEC 61850 uses to
-multicast time-critical status changes (trips, interlocks) directly over layer 2.
-This module models it end to end:
+GOOSE is the Ethernet-based publish/subscribe mechanism IEC 61850 uses to multicast time-critical
+status changes (trips, interlocks) directly over layer 2. This module models it end to end:
 
-* the ``allData`` value types and their ASN.1 BER encoding (:class:`GooseValue`);
-* the GOOSE APDU — the ``IECGoosePdu`` of IEC 61850-8-1 — with
-  :func:`encode_goose_pdu` / :func:`decode_goose_pdu`;
-* the ISO/IEC 8802-3 link frame that carries it (EtherType ``0x88B8``), via
-  :class:`GooseFrame`;
-* a :class:`GoosePublisher` that maintains the ``stNum`` / ``sqNum`` state
-  machine, and a :class:`GooseSubscriber` that decodes frames and flags state
-  changes.
+* the ``allData`` value types and their ASN.1 BER encoding (`GooseValue`);
+* the GOOSE APDU — the ``IECGoosePdu`` of IEC 61850-8-1 — with `encode_goose_pdu` /
+  `decode_goose_pdu`;
+* the ISO/IEC 8802-3 link frame that carries it (EtherType ``0x88B8``), via `GooseFrame`;
+* a `GoosePublisher` that maintains the ``stNum`` / ``sqNum`` state machine, and a
+  `GooseSubscriber` that decodes frames and flags state changes.
 
-Everything works on ``bytes`` so it is fully testable without raw-socket
-privileges: publish produces the exact frame a NIC would put on the wire, and a
-subscriber decodes those same bytes. Handing the frames to an actual layer-2
-transport is left to the network layer.
+Everything works on ``bytes`` so it is fully testable without raw-socket privileges: publish
+produces the exact frame a NIC would put on the wire, and a subscriber decodes those same bytes.
+Handing the frames to an actual layer-2 transport is left to the network layer.
+
+Example:
+    Publish a value change and decode it on the subscriber side:
+
+    ```pycon
+    >>> publisher = GoosePublisher("cbRef", "dsRef", "GID")
+    >>> frame = publisher.publish([GooseValue.boolean(True)], timestamp=0.0)
+    >>> reception = GooseSubscriber().receive(frame)
+    >>> reception.message.data[0].value
+    True
+    >>> (reception.message.st_num, reception.message.sq_num)
+    (1, 0)
+
+    ```
+
+    The APDU codec round-trips on its own:
+
+    ```pycon
+    >>> message = GooseMessage(
+    ...     "cbRef", "dsRef", "GID", conf_rev=1, st_num=1, sq_num=0,
+    ...     timestamp=0.0, data=[GooseValue.integer(5)],
+    ... )
+    >>> decode_goose_pdu(encode_goose_pdu(message)).data[0].value
+    5
+
+    ```
 """
 
 from __future__ import annotations
@@ -74,8 +96,8 @@ GoosePayload = GooseScalar | list["GooseValue"]
 class GooseValue:
     """One member of a GOOSE dataset's ``allData``.
 
-    ``bits`` is only meaningful for :attr:`GooseType.BIT_STRING` (the number of
-    significant bits). Use the classmethod constructors for clarity.
+    ``bits`` is only meaningful for ``GooseType.BIT_STRING`` (the number of significant bits). Use
+    the classmethod constructors for clarity.
     """
 
     type: GooseType
@@ -286,7 +308,7 @@ class GooseMessage:
 
 
 def encode_goose_pdu(message: GooseMessage) -> bytes:
-    """Encode a :class:`GooseMessage` into a BER ``IECGoosePdu``."""
+    """Encode a `GooseMessage` into a BER ``IECGoosePdu``."""
     fields = [
         _tlv(0x80, message.gocb_ref.encode("ascii")),
         _tlv(0x81, _encode_unsigned(message.time_allowed_to_live)),
@@ -305,7 +327,7 @@ def encode_goose_pdu(message: GooseMessage) -> bytes:
 
 
 def decode_goose_pdu(data: bytes) -> GooseMessage:
-    """Decode a BER ``IECGoosePdu`` into a :class:`GooseMessage`."""
+    """Decode a BER ``IECGoosePdu`` into a `GooseMessage`."""
     tag, body, _ = _read_tlv(data, 0)
     if tag != _TAG_GOOSE_PDU:
         raise GooseDecodeError(f"expected GOOSE PDU tag 0x61, got 0x{tag:02X}")
@@ -432,10 +454,9 @@ class GooseFrame:
 class GoosePublisher:
     """Publish a GOOSE control block, maintaining its ``stNum`` / ``sqNum``.
 
-    Per IEC 61850-8-1, ``stNum`` increments (and ``sqNum`` resets to 0) on every
-    value change, while ``sqNum`` increments on each stable retransmission. The
-    timestamp ``t`` is fixed at the moment of the state change and carried
-    unchanged through the retransmissions.
+    Per IEC 61850-8-1, ``stNum`` increments (and ``sqNum`` resets to 0) on every value change,
+    while ``sqNum`` increments on each stable retransmission. The timestamp ``t`` is fixed at the
+    moment of the state change and carried unchanged through the retransmissions.
     """
 
     def __init__(
@@ -466,7 +487,7 @@ class GoosePublisher:
         self._timestamp = 0.0
 
     def message(self) -> GooseMessage:
-        """The current GOOSE APDU as a :class:`GooseMessage`."""
+        """The current GOOSE APDU as a `GooseMessage`."""
         return GooseMessage(
             gocb_ref=self.gocb_ref,
             dataset_ref=self.dataset_ref,
@@ -519,13 +540,13 @@ class GooseReception:
 class GooseSubscriber:
     """Decode inbound GOOSE frames and track publisher state changes.
 
-    Optionally filter by APPID and/or gocbRef; a frame that does not match a
-    configured filter raises :class:`GooseDecodeError`.
+    Optionally filter by APPID and/or gocbRef; a frame that does not match a configured filter
+    raises `GooseDecodeError`.
 
-    The subscriber also tracks liveness: each publisher promises the next frame
-    within its ``timeAllowedToLive``, so :meth:`is_stale` reports when that
-    deadline has passed (or nothing has been received yet). ``clock`` is the
-    monotonic time source in seconds and can be injected for testing.
+    The subscriber also tracks liveness: each publisher promises the next frame within its
+    ``timeAllowedToLive``, so `GooseSubscriber.is_stale` reports when that deadline has passed (or
+    nothing has been received yet). ``clock`` is the monotonic time source in seconds and can be
+    injected for testing.
     """
 
     def __init__(
@@ -564,8 +585,8 @@ class GooseSubscriber:
     def is_stale(self) -> bool:
         """Whether the publisher's ``timeAllowedToLive`` has elapsed.
 
-        True before the first frame is received, and once more than
-        ``timeAllowedToLive`` has passed since the last one.
+        True before the first frame is received, and once more than ``timeAllowedToLive`` has
+        passed since the last one.
         """
         if self._last_seen is None or self._tal_seconds is None:
             return True

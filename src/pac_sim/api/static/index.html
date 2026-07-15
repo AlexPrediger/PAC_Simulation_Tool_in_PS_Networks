@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pac-sim · substation console</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>pac-sim <span>· substation communication console</span></h1>
+      <div id="conn">connecting…</div>
+    </header>
+    <main>
+      <div id="left">
+        <div class="create" style="margin-bottom: 14px;">
+          <b>Preset test setups</b>
+          <div class="row" style="margin-top: 8px;">
+            <select id="scenario" onchange="updateScenarioDesc()"></select>
+            <button class="primary" onclick="loadScenario()">Load</button>
+            <button class="danger" onclick="clearAll()">Clear all</button>
+          </div>
+          <div class="hint" id="scenario-desc"></div>
+        </div>
+        <details>
+          <summary>Create devices</summary>
+          <div style="display:grid; grid-template-columns: repeat(auto-fill,minmax(260px,1fr)); gap:12px; margin-top:12px;">
+            <div class="create">
+              <b>GOOSE IED</b>
+              <label>Name</label><input id="g-name" placeholder="RELAY" />
+              <label>Signals (name:kind, …)</label>
+              <input id="g-signals" placeholder="trip:bool, amps:int" />
+              <div class="hint">kinds: bool, int, float</div>
+              <label>Subscribes to</label>
+              <select id="g-subs" multiple size="3"></select>
+              <div class="row"><button class="primary" onclick="createGoose()">Create</button></div>
+              <div class="err" id="g-err"></div>
+            </div>
+            <div class="create">
+              <b>Modbus device</b>
+              <label>Name</label><input id="m-name" placeholder="GATEWAY-MB" />
+              <label>Port (blank = auto)</label><input id="m-port" placeholder="auto" />
+              <div class="row"><button class="primary" onclick="createModbus()">Create</button></div>
+              <div class="err" id="m-err"></div>
+            </div>
+            <div class="create">
+              <b>Gateway (Modbus ↔ GOOSE)</b>
+              <label>Name</label><input id="w-name" placeholder="GW" />
+              <label>GOOSE device</label><select id="w-goose"></select>
+              <label>Modbus device</label><select id="w-modbus"></select>
+              <label>Mappings (one per line)</label>
+              <textarea id="w-maps" rows="3" placeholder="goose_to_modbus trip discrete_inputs 0"></textarea>
+              <div class="hint">direction signal table address</div>
+              <label>Modbus scan interval (ms)</label><input id="w-poll" value="1000" />
+              <div class="hint">how often it polls Modbus for changes</div>
+              <div class="row"><button class="primary" onclick="createGateway()">Create</button></div>
+              <div class="err" id="w-err"></div>
+            </div>
+          </div>
+        </details>
+        <h2>Devices</h2>
+        <div class="cards" id="cards"></div>
+
+        <h2>Communication sequence &amp; state</h2>
+        <div id="seq" aria-label="Message sequence and device internal state"></div>
+      </div>
+      <div id="log-wrap">
+        <div id="log-head"><span>Communication log</span><button onclick="document.getElementById('log').innerHTML=''">clear</button></div>
+        <div id="log"></div>
+      </div>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

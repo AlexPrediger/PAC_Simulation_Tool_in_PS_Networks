@@ -1,8 +1,8 @@
 """IEC 61850 communication (MMS, GOOSE, Sampled Values).
 
-Provides the IEC 61850 information model (server / logical device / logical node
-/ data object / data attribute, plus datasets) and a GOOSE publish/subscribe
-implementation with BER-encoded APDUs and layer-2 framing.
+Provides the IEC 61850 information model (server / logical device / logical node / data object /
+data attribute, plus datasets) and a GOOSE publish/subscribe implementation with BER-encoded APDUs
+and layer-2 framing.
 """
 
 from pac_sim.protocols.iec61850.device import GooseDevice

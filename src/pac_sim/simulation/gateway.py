@@ -1,27 +1,60 @@
 """A protocol gateway bridging Modbus TCP and IEC 61850 GOOSE.
 
-This is the substation data-concentrator role: expose GOOSE-borne status to a
-SCADA system polling over Modbus TCP, and relay Modbus commands back out as
-GOOSE. It owns a :class:`ModbusTcpSimulator` (served to real Modbus TCP clients)
-and a :class:`GooseDevice`, and copies values between them through explicit
-mappings:
+This is the substation data-concentrator role: expose GOOSE-borne status to a SCADA system polling
+over Modbus TCP, and relay Modbus commands back out as GOOSE. It owns a `ModbusTcpSimulator`
+(served to real Modbus TCP clients) and a `GooseDevice`, and copies values between them through
+explicit mappings:
 
-* **GOOSE → Modbus** — a dataset member of an inbound GOOSE frame is written into
-  a Modbus table, so Modbus clients read the substation event. Applied the
-  moment a frame reaches :meth:`deliver_goose` (GOOSE is event driven).
-* **Modbus → GOOSE** — a Modbus register/coil value (e.g. a command a client
-  wrote) is pushed into the GOOSE device's information model and published on the
-  next :meth:`step`.
+* **GOOSE → Modbus** — a dataset member of an inbound GOOSE frame is written into a Modbus table,
+  so Modbus clients read the substation event. Applied the moment a frame reaches
+  `ProtocolGateway.deliver_goose` (GOOSE is event driven).
+* **Modbus → GOOSE** — a Modbus register/coil value (e.g. a command a client wrote) is pushed into
+  the GOOSE device's information model and published on the next `ProtocolGateway.step`.
 
-I/O goes through the :class:`ModbusTcpSimulator`, so when its server is running
-the reads and writes hit pymodbus's *live* datastore: a GOOSE event propagates
-to already-connected clients with no restart, and a client's command is read
-back live. When the server is stopped the same calls operate on the device
-model, so the gateway works identically offline (e.g. in tests).
+I/O goes through the `ModbusTcpSimulator`, so when its server is running the reads and writes hit
+pymodbus's *live* datastore: a GOOSE event propagates to already-connected clients with no restart,
+and a client's command is read back live. When the server is stopped the same calls operate on the
+device model, so the gateway works identically offline (e.g. in tests).
 
-Value mapping covers booleans (coils / discrete inputs ↔ GOOSE booleans) and
-16-bit integers (registers ↔ GOOSE integers); Modbus block bounds are enforced
-by :class:`DataBlock`, so an out-of-range value raises as it should.
+Value mapping covers booleans (coils / discrete inputs ↔ GOOSE booleans) and 16-bit integers
+(registers ↔ GOOSE integers); Modbus block bounds are enforced by `DataBlock`, so an out-of-range
+value raises as it should.
+
+Example:
+    Bridge a GOOSE boolean into a Modbus discrete input. Shown offline (the
+    Modbus server is never started, so no socket is bound); the same calls hit
+    pymodbus's live datastore once
+    `ModbusTcpSimulator.start` is called:
+
+    ```pycon
+    >>> import asyncio
+    >>> from pac_sim.protocols.legacy.modbus import ModbusDevice, ModbusTcpSimulator
+    >>> from pac_sim.protocols.iec61850 import (
+    ...     IED, BasicType, DataAttribute, DataObject, DataSet,
+    ...     FunctionalConstraint, GooseDevice, LogicalDevice, LogicalNode,
+    ... )
+    >>> # a relay IED that publishes one boolean "trip"
+    >>> ied = IED("Relay")
+    >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+    >>> trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+    >>> _ = ln.add(DataObject("Trip")).add(trip)
+    >>> dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+    >>> relay = GooseDevice(ied)
+    >>> pub = relay.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
+    >>> # a gateway copying dataset member 0 into discrete input 0
+    >>> sim = ModbusTcpSimulator(ModbusDevice(unit_id=1))
+    >>> gateway = ProtocolGateway(sim, relay)
+    >>> gateway.map_goose_to_modbus(
+    ...     pub.appid, pub.gocb_ref, 0, ModbusTable.DISCRETE_INPUTS, 0
+    ... )
+    >>> # the relay trips and publishes; the gateway bridges the frame
+    >>> trip.value = True
+    >>> frame = relay.step(timestamp=0.0)[0]
+    >>> _ = asyncio.run(gateway.deliver_goose(frame))
+    >>> asyncio.run(sim.get_discrete_inputs(0, 1))
+    [1]
+
+    ```
 """
 
 from __future__ import annotations
@@ -104,7 +137,7 @@ class ProtocolGateway:
     ) -> None:
         """Write dataset member ``index`` of a GOOSE stream into a Modbus table.
 
-        Applied whenever a matching frame reaches :meth:`deliver_goose`.
+        Applied whenever a matching frame reaches `ProtocolGateway.deliver_goose`.
         """
         self._goose_to_modbus.append(
             _GooseToModbus(
