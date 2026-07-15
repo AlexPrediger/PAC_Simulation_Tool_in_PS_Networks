@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://alexprediger.github.io/PAC_Simulation_Tool_in_PS_Networks/
+    about: API reference and guide — check here before filing an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/AlexPrediger/PAC_Simulation_Tool_in_PS_Networks/security/advisories/new
+    about: Please report vulnerabilities privately, not as a public issue.
