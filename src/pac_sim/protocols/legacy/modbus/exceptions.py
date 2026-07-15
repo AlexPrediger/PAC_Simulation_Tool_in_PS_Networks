@@ -22,8 +22,8 @@ class ModbusExceptionCode(IntEnum):
 class ModbusError(Exception):
     """Raised on an illegal Modbus request; carries the exception ``code``.
 
-    A transport layer maps this to an exception response PDU: the request
-    function code with its high bit set, followed by this ``code``.
+    A transport layer maps this to an exception response PDU: the request function code with its
+    high bit set, followed by this ``code``.
     """
 
     def __init__(self, code: ModbusExceptionCode, message: str = "") -> None:

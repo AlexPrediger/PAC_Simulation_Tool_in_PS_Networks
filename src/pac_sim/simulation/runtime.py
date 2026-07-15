@@ -1,19 +1,19 @@
 """In-memory orchestration runtime behind the web frontend.
 
-Holds a live registry of devices the user creates at runtime — GOOSE IEDs,
-Modbus TCP servers, and Modbus↔GOOSE gateways — and drives them:
+Holds a live registry of devices the user creates at runtime — GOOSE IEDs, Modbus TCP servers, and
+Modbus↔GOOSE gateways — and drives them:
 
-* **lifecycle** — start/stop each device; a Modbus device binds a real TCP
-  socket while running, a GOOSE device is gated on its running flag;
-* **communication** — publishing a GOOSE device routes its frame to every
-  running device subscribed to it (device-to-device) and to any attached
-  gateway (which writes the values into the Modbus live datastore);
-* **observability** — every step (start/stop, publish, deliver, bridge, Modbus
-  read/write) is recorded on an :class:`EventBus` that the API streams to the
-  browser, so the whole exchange is visible as it happens.
+* **lifecycle** — start/stop each device; a Modbus device binds a real TCP socket while running, a
+  GOOSE device is gated on its running flag;
+* **communication** — publishing a GOOSE device routes its frame to every running device subscribed
+  to it (device-to-device) and to any attached gateway (which writes the values into the Modbus
+  live datastore);
+* **observability** — every step (start/stop, publish, deliver, bridge, Modbus read/write) is
+  recorded on an `EventBus` that the API streams to the browser, so the whole exchange is visible
+  as it happens.
 
-The runtime is deliberately UI-facing and mutable; the protocol libraries it
-composes (:mod:`pac_sim.protocols`) stay pure and are unaware of it.
+The runtime is deliberately UI-facing and mutable; the protocol libraries it composes
+(``pac_sim.protocols``) stay pure and are unaware of it.
 """
 
 from __future__ import annotations
@@ -106,16 +106,19 @@ class SimEvent:
 class EventBus:
     """Bounded event history plus fan-out to live async subscribers.
 
-    A subscriber receives :class:`SimEvent`s, or ``None`` as a sentinel telling
-    it to stop (pushed by :meth:`close` on shutdown).
+    A subscriber receives `SimEvent`s, or ``None`` as a sentinel telling it to stop (pushed by
+    `EventBus.close` on shutdown).
 
     Example:
+        ```pycon
         >>> bus = EventBus()
         >>> event = bus.emit("device.created", "Created X", device="modbus-1")
         >>> event.type
         'device.created'
         >>> [e.summary for e in bus.history()]
         ['Created X']
+
+        ```
     """
 
     def __init__(self, history: int = 500) -> None:
@@ -163,10 +166,9 @@ def _goose_value_json(value: GooseValue) -> Json:
 def _validate_signal(kind: SignalKind, name: str, value: bool | int | float) -> bool | int | float:
     """Enforce a value matches its signal's declared type.
 
-    Strict — a mismatch raises rather than silently converting — with the one
-    lossless widening allowed: an ``int`` is accepted where a ``float`` is
-    declared (``2`` → ``2.0``). ``bool`` is checked first since it subclasses
-    ``int`` in Python.
+    Strict — a mismatch raises rather than silently converting — with the one lossless widening
+    allowed: an ``int`` is accepted where a ``float`` is declared (``2`` → ``2.0``). ``bool`` is
+    checked first since it subclasses ``int`` in Python.
     """
     if kind == "bool":
         if not isinstance(value, bool):
@@ -227,8 +229,8 @@ class _GooseNode:
     def refresh_from_model(self) -> None:
         """Sync the displayed signal values from the IED model.
 
-        The gateway's Modbus→GOOSE step writes values directly into the IED
-        attributes, so pull them back into the signal list the UI reads.
+        The gateway's Modbus→GOOSE step writes values directly into the IED attributes, so pull
+        them back into the signal list the UI reads.
         """
         for signal in self.signals:
             attribute = self.ied.resolve(f"LD0/GGIO1.{signal.name}.stVal")
@@ -374,12 +376,15 @@ class SimulationRuntime:
 
     Example:
         Devices can be created and inspected without starting them (no sockets
-        are bound until :meth:`start_device`)::
+        are bound until ``start_device``):
 
-            >>> runtime = SimulationRuntime()
-            >>> _ = runtime.create_goose_device("Relay", [Signal("trip", "bool", False)], [])
-            >>> [d["name"] for d in runtime.snapshot()]
-            ['Relay']
+        ```pycon
+        >>> runtime = SimulationRuntime()
+        >>> _ = runtime.create_goose_device("Relay", [Signal("trip", "bool", False)], [])
+        >>> [d["name"] for d in runtime.snapshot()]
+        ['Relay']
+
+        ```
     """
 
     def __init__(self) -> None:

@@ -1,0 +1,129 @@
+project:
+  type: website
+  output-dir: _site
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+
+# Cross-references in docstrings are written as plain inline code (e.g.
+# `ProtocolGateway` or `GooseDevice.step`); `autolink` turns any code span that
+# matches a documented symbol into a link. The empty-string `aliases` strip the
+# package/module prefix so the short names in docstrings resolve.
+filters:
+  - interlinks
+
+interlinks:
+  autolink: true
+  aliases:
+    pac_sim.protocols.legacy.modbus.device: ""
+    pac_sim.protocols.legacy.modbus.data_block: ""
+    pac_sim.protocols.legacy.modbus.tcp_server: ""
+    pac_sim.protocols.legacy.modbus.exceptions: ""
+    pac_sim.protocols.iec61850.model: ""
+    pac_sim.protocols.iec61850.goose: ""
+    pac_sim.protocols.iec61850.device: ""
+    pac_sim.protocols.iec61850.exceptions: ""
+    pac_sim.simulation.gateway: ""
+    pac_sim.simulation.runtime: ""
+    pac_sim.simulation.scenarios: ""
+
+website:
+  title: "pac-sim"
+  description: >-
+    Simulation and demonstration tool for communication in power supply
+    networks: legacy protocols and Ethernet-based IEC 61850.
+  navbar:
+    left:
+      - href: index.qmd
+        text: Home
+      - href: reference/index.qmd
+        text: API Reference
+
+# Merged in by Quarto; written by `quartodoc build` (see the quartodoc block).
+metadata-files:
+  - _sidebar.yml
+
+# quartodoc generates the API reference `.qmd` pages from the package docstrings.
+# Run `quartodoc build` (from this docs/ directory) before `quarto render`.
+quartodoc:
+  title: API Reference
+  package: pac_sim
+  # Docstrings use Google-style sections (Example:, Raises:) — parse them as such.
+  parser: google
+  dir: reference
+  sidebar: _sidebar.yml
+  render_interlinks: true
+  sections:
+    - title: Modbus (legacy)
+      desc: >-
+        A transport-agnostic Modbus server/slave model and a pymodbus-backed
+        TCP server that serves it.
+      contents:
+        - name: protocols.legacy.modbus
+          children: linked
+        - protocols.legacy.modbus.device.ModbusDevice
+        - protocols.legacy.modbus.device.FunctionCode
+        - protocols.legacy.modbus.data_block.DataBlock
+        - protocols.legacy.modbus.tcp_server.ModbusTcpSimulator
+        - protocols.legacy.modbus.tcp_server.build_sim_device
+    - title: IEC 61850 — information model
+      desc: >-
+        The IEC 61850-7-x object hierarchy (IED / logical device / logical node
+        / data object / data attribute) plus datasets.
+      contents:
+        - name: protocols.iec61850.model
+          children: linked
+        - protocols.iec61850.model.IED
+        - protocols.iec61850.model.LogicalDevice
+        - protocols.iec61850.model.LogicalNode
+        - protocols.iec61850.model.DataObject
+        - protocols.iec61850.model.DataAttribute
+        - protocols.iec61850.model.DataSet
+        - protocols.iec61850.model.BasicType
+        - protocols.iec61850.model.FunctionalConstraint
+    - title: IEC 61850 — GOOSE
+      desc: >-
+        GOOSE (IEC 61850-8-1) publish/subscribe: value types, BER-encoded APDU,
+        layer-2 framing, and the publisher/subscriber state machines.
+      contents:
+        - name: protocols.iec61850.goose
+          children: linked
+        - protocols.iec61850.device.GooseDevice
+        - protocols.iec61850.goose.GoosePublisher
+        - protocols.iec61850.goose.GooseSubscriber
+        - protocols.iec61850.goose.GooseReception
+        - protocols.iec61850.goose.GooseValue
+        - protocols.iec61850.goose.GooseType
+        - protocols.iec61850.goose.GooseMessage
+        - protocols.iec61850.goose.GooseFrame
+        - protocols.iec61850.goose.encode_goose_pdu
+        - protocols.iec61850.goose.decode_goose_pdu
+        - protocols.iec61850.goose.goose_values_from_dataset
+    - title: Simulation & orchestration
+      desc: >-
+        The Modbus↔GOOSE gateway, the UI-facing runtime registry, and the
+        preset scenarios.
+      contents:
+        - name: simulation.gateway
+          children: linked
+        - name: simulation.runtime
+          children: linked
+        - name: simulation.scenarios
+          children: linked
+        - simulation.gateway.ProtocolGateway
+        - simulation.gateway.ModbusTable
+        - simulation.runtime.SimulationRuntime
+        - simulation.runtime.EventBus
+        - simulation.runtime.SimEvent
+        - simulation.scenarios.Scenario
+        - simulation.scenarios.load_scenario
+    - title: Exceptions
+      desc: Error types raised across the protocol layers.
+      contents:
+        - protocols.legacy.modbus.exceptions.ModbusError
+        - protocols.legacy.modbus.exceptions.ModbusExceptionCode
+        - protocols.iec61850.exceptions.IEC61850Error
+        - protocols.iec61850.exceptions.ObjectNotFoundError
+        - protocols.iec61850.exceptions.GooseDecodeError

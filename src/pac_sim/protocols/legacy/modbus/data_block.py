@@ -13,16 +13,18 @@ REGISTER_MAX = 0xFFFF
 class DataBlock:
     """A sparse, bounds-checked block of Modbus values addressed ``0..size-1``.
 
-    Every element defaults to ``0``. ``max_value`` bounds each stored value
-    (``1`` for coils / discrete inputs, ``0xFFFF`` for 16-bit registers).
-    Storage is sparse, so even a full 16-bit block costs almost nothing until
-    values are actually written.
+    Every element defaults to ``0``. ``max_value`` bounds each stored value (``1`` for coils /
+    discrete inputs, ``0xFFFF`` for 16-bit registers). Storage is sparse, so even a full 16-bit
+    block costs almost nothing until values are actually written.
 
     Example:
+        ```pycon
         >>> block = DataBlock(8)
         >>> block.set(2, [10, 20, 30])
         >>> block.get(0, 6)  # unwritten addresses read back as 0
         [0, 0, 10, 20, 30, 0]
+
+        ```
     """
 
     __slots__ = ("_size", "_max_value", "_values")
@@ -52,8 +54,7 @@ class DataBlock:
     def set(self, address: int, values: Sequence[int]) -> None:
         """Write ``values`` starting at ``address``.
 
-        Validation happens up front, so an illegal value never leaves a partial
-        write behind.
+        Validation happens up front, so an illegal value never leaves a partial write behind.
         """
         items = list(values)
         self._check_range(address, len(items))
