@@ -17,6 +17,26 @@ Everything works on ``bytes`` so it is fully testable without raw-socket
 privileges: publish produces the exact frame a NIC would put on the wire, and a
 subscriber decodes those same bytes. Handing the frames to an actual layer-2
 transport is left to the network layer.
+
+Example:
+    Publish a value change and decode it on the subscriber side::
+
+        >>> publisher = GoosePublisher("cbRef", "dsRef", "GID")
+        >>> frame = publisher.publish([GooseValue.boolean(True)], timestamp=0.0)
+        >>> reception = GooseSubscriber().receive(frame)
+        >>> reception.message.data[0].value
+        True
+        >>> (reception.message.st_num, reception.message.sq_num)
+        (1, 0)
+
+    The APDU codec round-trips on its own::
+
+        >>> message = GooseMessage(
+        ...     "cbRef", "dsRef", "GID", conf_rev=1, st_num=1, sq_num=0,
+        ...     timestamp=0.0, data=[GooseValue.integer(5)],
+        ... )
+        >>> decode_goose_pdu(encode_goose_pdu(message)).data[0].value
+        5
 """
 
 from __future__ import annotations

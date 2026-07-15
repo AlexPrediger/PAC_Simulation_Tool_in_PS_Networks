@@ -4,6 +4,14 @@ Each :class:`Scenario` is a declarative topology (GOOSE IEDs, Modbus devices,
 gateways and their mappings). :func:`load_scenario` clears the runtime and builds
 it, wiring subscriptions and gateway mappings by device name, then starts
 everything so it is immediately live.
+
+Example:
+    The preset scenarios are keyed by id::
+
+        >>> sorted(SCENARIOS)
+        ['concentrator', 'goose-to-modbus', 'goose-trip', 'modbus-to-goose']
+        >>> SCENARIOS["goose-trip"].name
+        'GOOSE protection trip'
 """
 
 from __future__ import annotations

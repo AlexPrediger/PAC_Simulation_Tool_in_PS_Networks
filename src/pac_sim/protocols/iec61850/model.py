@@ -14,6 +14,22 @@ of such references; a GOOSE control block later publishes their values (see
 The model here is deliberately independent of any wire encoding — it stays
 useful for non-networked simulation and tests, mirroring how the Modbus device
 model is kept separate from its TCP server.
+
+Example:
+    Build a small model, resolve a leaf by its object reference, and expand a
+    dataset to the attribute values a GOOSE frame would carry::
+
+        >>> ied = IED("Relay")
+        >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+        >>> pos = ln.add(DataObject("Pos"))
+        >>> stval = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        >>> _ = pos.add(stval)
+        >>> stval.value = True
+        >>> ied.resolve("LD0/XCBR1.Pos.stVal").value
+        True
+        >>> dataset = DataSet("DS", ["LD0/XCBR1.Pos.stVal"])
+        >>> [(leaf.name, leaf.value) for leaf in dataset.leaves(ied)]
+        [('stVal', True)]
 """
 
 from __future__ import annotations
@@ -117,6 +133,13 @@ class IED:
 
     def resolve(self, reference: str) -> DataNode:
         """Resolve an object reference ``LDName/LNName.DoName[.DaName...]``.
+
+        Example:
+            >>> ied = IED("Relay")
+            >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+            >>> _ = ln.add(DataObject("Pos"))
+            >>> ied.resolve("LD0/XCBR1.Pos").name
+            'Pos'
 
         Raises:
             ObjectNotFoundError: if any segment of the path does not exist, or

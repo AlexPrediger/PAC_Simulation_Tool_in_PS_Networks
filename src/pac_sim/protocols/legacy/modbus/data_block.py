@@ -17,6 +17,12 @@ class DataBlock:
     (``1`` for coils / discrete inputs, ``0xFFFF`` for 16-bit registers).
     Storage is sparse, so even a full 16-bit block costs almost nothing until
     values are actually written.
+
+    Example:
+        >>> block = DataBlock(8)
+        >>> block.set(2, [10, 20, 30])
+        >>> block.get(0, 6)  # unwritten addresses read back as 0
+        [0, 0, 10, 20, 30, 0]
     """
 
     __slots__ = ("_size", "_max_value", "_values")

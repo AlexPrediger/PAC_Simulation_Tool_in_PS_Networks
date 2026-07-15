@@ -22,6 +22,38 @@ model, so the gateway works identically offline (e.g. in tests).
 Value mapping covers booleans (coils / discrete inputs ↔ GOOSE booleans) and
 16-bit integers (registers ↔ GOOSE integers); Modbus block bounds are enforced
 by :class:`DataBlock`, so an out-of-range value raises as it should.
+
+Example:
+    Bridge a GOOSE boolean into a Modbus discrete input. Shown offline (the
+    Modbus server is never started, so no socket is bound); the same calls hit
+    pymodbus's live datastore once :meth:`ModbusTcpSimulator.start` is called::
+
+        >>> import asyncio
+        >>> from pac_sim.protocols.legacy.modbus import ModbusDevice, ModbusTcpSimulator
+        >>> from pac_sim.protocols.iec61850 import (
+        ...     IED, BasicType, DataAttribute, DataObject, DataSet,
+        ...     FunctionalConstraint, GooseDevice, LogicalDevice, LogicalNode,
+        ... )
+        >>> # a relay IED that publishes one boolean "trip"
+        >>> ied = IED("Relay")
+        >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+        >>> trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        >>> _ = ln.add(DataObject("Trip")).add(trip)
+        >>> dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+        >>> relay = GooseDevice(ied)
+        >>> pub = relay.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
+        >>> # a gateway copying dataset member 0 into discrete input 0
+        >>> sim = ModbusTcpSimulator(ModbusDevice(unit_id=1))
+        >>> gateway = ProtocolGateway(sim, relay)
+        >>> gateway.map_goose_to_modbus(
+        ...     pub.appid, pub.gocb_ref, 0, ModbusTable.DISCRETE_INPUTS, 0
+        ... )
+        >>> # the relay trips and publishes; the gateway bridges the frame
+        >>> trip.value = True
+        >>> frame = relay.step(timestamp=0.0)[0]
+        >>> _ = asyncio.run(gateway.deliver_goose(frame))
+        >>> asyncio.run(sim.get_discrete_inputs(0, 1))
+        [1]
 """
 
 from __future__ import annotations

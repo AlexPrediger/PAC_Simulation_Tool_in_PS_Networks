@@ -47,6 +47,14 @@ def build_sim_device(device: ModbusDevice) -> SimDevice:
     registers) blocks pymodbus expects, so size the device's blocks to what you
     actually need before serving.
 
+    Example:
+        Every table must have at least one address::
+
+        >>> build_sim_device(ModbusDevice(coil_count=0))  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: cannot serve a device with empty data table(s): coils; ...
+
     Raises:
         ValueError: if any data table is empty; pymodbus requires every table to
             have at least one address.
@@ -83,6 +91,15 @@ class ModbusTcpSimulator:
             ...  # server is listening
 
     or drive the lifecycle explicitly with :meth:`start` / :meth:`stop`.
+
+    Offline (before :meth:`start`, or after :meth:`stop`) the accessors fall
+    back to the backing device model, so it is usable without binding a socket::
+
+        >>> import asyncio
+        >>> sim = ModbusTcpSimulator(ModbusDevice(unit_id=1), port=5020)
+        >>> asyncio.run(sim.set_holding_registers(0, [42]))
+        >>> asyncio.run(sim.get_holding_registers(0, 1))
+        [42]
     """
 
     def __init__(

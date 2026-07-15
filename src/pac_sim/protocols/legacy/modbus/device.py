@@ -50,6 +50,22 @@ class ModbusDevice:
     semantics with validation. Drive the device's own inputs from a simulation
     by writing the blocks directly (e.g. ``device.input_registers.set(...)``),
     since discrete inputs and input registers have no write function code.
+
+    Example:
+        >>> device = ModbusDevice(unit_id=1)
+        >>> device.write_multiple_registers(0, [230, 231])
+        >>> device.read_holding_registers(0, 2)
+        [230, 231]
+        >>> device.write_single_coil(3, True)
+        >>> device.read_coils(3, 1)
+        [True]
+
+        Discrete inputs and input registers have no write function code, so
+        drive them from a simulation by writing the block directly::
+
+        >>> device.input_registers.set(0, [400])
+        >>> device.read_input_registers(0, 1)
+        [400]
     """
 
     __slots__ = (

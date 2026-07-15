@@ -60,6 +60,28 @@ class GooseDevice:
     Register the control blocks it publishes with :meth:`add_control_block` and
     the streams it consumes with :meth:`subscribe`, then drive it with
     :meth:`step` (emit due frames) and :meth:`deliver` (handle an inbound frame).
+
+    Example:
+        Build an IED with one boolean, publish it, then flip it and observe the
+        state-change framing (``stNum`` bumps, ``sqNum`` resets)::
+
+            >>> from pac_sim.protocols.iec61850.model import (
+            ...     BasicType, DataAttribute, DataObject, FunctionalConstraint,
+            ...     LogicalDevice, LogicalNode,
+            ... )
+            >>> ied = IED("Relay")
+            >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+            >>> trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+            >>> _ = ln.add(DataObject("Trip")).add(trip)
+            >>> dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+            >>> device = GooseDevice(ied)
+            >>> cb = device.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
+            >>> _ = device.step(timestamp=0.0)       # first publish (stNum=1, sqNum=0)
+            >>> trip.value = True
+            >>> frames = device.step(timestamp=1.0)  # value changed -> new state
+            >>> message = decode_goose_pdu(GooseFrame.decode(frames[0]).apdu)
+            >>> (message.st_num, message.sq_num)
+            (2, 0)
     """
 
     def __init__(self, ied: IED | str) -> None:

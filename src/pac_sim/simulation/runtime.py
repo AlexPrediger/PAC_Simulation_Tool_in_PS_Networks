@@ -108,6 +108,14 @@ class EventBus:
 
     A subscriber receives :class:`SimEvent`s, or ``None`` as a sentinel telling
     it to stop (pushed by :meth:`close` on shutdown).
+
+    Example:
+        >>> bus = EventBus()
+        >>> event = bus.emit("device.created", "Created X", device="modbus-1")
+        >>> event.type
+        'device.created'
+        >>> [e.summary for e in bus.history()]
+        ['Created X']
     """
 
     def __init__(self, history: int = 500) -> None:
@@ -362,7 +370,17 @@ _Node = _GooseNode | _ModbusNode | _GatewayNode
 
 
 class SimulationRuntime:
-    """Live registry of devices plus the operations the API exposes."""
+    """Live registry of devices plus the operations the API exposes.
+
+    Example:
+        Devices can be created and inspected without starting them (no sockets
+        are bound until :meth:`start_device`)::
+
+            >>> runtime = SimulationRuntime()
+            >>> _ = runtime.create_goose_device("Relay", [Signal("trip", "bool", False)], [])
+            >>> [d["name"] for d in runtime.snapshot()]
+            ['Relay']
+    """
 
     def __init__(self) -> None:
         self.events = EventBus()
