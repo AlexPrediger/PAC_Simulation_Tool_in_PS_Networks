@@ -36,6 +36,7 @@ from pac_sim.protocols.iec61850 import (
     DataObject,
     DataSet,
     FunctionalConstraint,
+    GooseAttacker,
     GooseDevice,
     GooseReception,
     GooseValue,
@@ -57,6 +58,10 @@ _BASIC_TYPE: dict[SignalKind, BasicType] = {
     "int": BasicType.INT32,
     "float": BasicType.FLOAT32,
 }
+
+# The stNum a "Poisoned GOOSE" attack injects: the 32-bit maximum, so no genuine frame can ever
+# exceed it and every real event afterwards is discarded as stale (a permanent protection lockout).
+_POISON_ST_NUM = 4_294_967_295
 
 
 class DeviceError(Exception):
@@ -163,6 +168,15 @@ def _goose_value_json(value: GooseValue) -> Json:
     return value.value
 
 
+def _goose_value_for(kind: SignalKind, value: bool | int | float) -> GooseValue:
+    """Wrap a scalar as the `GooseValue` its signal kind serialises to on the wire."""
+    if kind == "bool":
+        return GooseValue.boolean(bool(value))
+    if kind == "int":
+        return GooseValue.integer(int(value))
+    return GooseValue.float32(float(value))
+
+
 def _validate_signal(kind: SignalKind, name: str, value: bool | int | float) -> bool | int | float:
     """Enforce a value matches its signal's declared type.
 
@@ -196,6 +210,10 @@ class _GooseNode:
         self.dataset_ref = f"{name}LD0/LLN0$DS"
         self.subscriptions: list[str] = []  # source device ids
         self.last_received: dict[str, list[Json]] = {}
+        # Highest stNum accepted from each source. A real IED treats a frame at or below this
+        # high-water mark as a stale retransmission and ignores it — the property the high-stNum
+        # ("Poisoned GOOSE") attack abuses to lock a subscriber out of genuine events.
+        self.stnum_watermark: dict[str, int] = {}
 
         ied = IED(name)
         ld = ied.add(LogicalDevice("LD0"))
@@ -450,6 +468,23 @@ class SimulationRuntime:
 
         def on_receive(reception: GooseReception) -> None:
             values = [_goose_value_json(value) for value in reception.message.data]
+            st_num = reception.message.st_num
+            watermark = subscriber.stnum_watermark.get(source_name)
+            if watermark is not None and st_num < watermark:
+                # Below the high-water mark → a stale/old frame a real IED discards. After a
+                # high-stNum poisoning frame, this is where genuine trips are silently dropped.
+                self.events.emit(
+                    "goose.stale",
+                    f"{source_name} → {subscriber.name}: IGNORED stale frame "
+                    f"stNum={st_num} ≤ last accepted {watermark} — {values}",
+                    source=source.id,
+                    target=subscriber.id,
+                    st_num=st_num,
+                    watermark=watermark,
+                    values=values,
+                )
+                return
+            subscriber.stnum_watermark[source_name] = st_num
             subscriber.last_received[source_name] = values
             self.events.emit(
                 "goose.delivered",
@@ -458,7 +493,7 @@ class SimulationRuntime:
                 source=source.id,
                 target=subscriber.id,
                 state_changed=reception.state_changed,
-                st_num=reception.message.st_num,
+                st_num=st_num,
                 sq_num=reception.message.sq_num,
                 tal=reception.message.time_allowed_to_live,
                 values=values,
@@ -652,6 +687,101 @@ class SimulationRuntime:
             source=gateway.id,
             target=gateway.modbus.id,
         )
+
+    async def spoof_goose(
+        self,
+        device_id: str,
+        overrides: dict[str, bool | int | float] | None = None,
+        *,
+        st_num: int | None = None,
+    ) -> None:
+        """Inject a FORGED GOOSE frame impersonating a victim IED (attack simulation).
+
+        Models an attacker with substation-LAN access. Base GOOSE (IEC 61850-8-1) has no
+        authentication, so a counterfeit frame carrying the victim's ``gocbRef`` / ``APPID`` is
+        accepted by its subscribers as genuine. The victim device's own signals are left
+        untouched — the forged values exist only on the wire — which is exactly the danger:
+        subscribers (and any bridged Modbus image) diverge from the reality of the device they
+        trust. ``st_num`` defaults to one past the victim's current state so the forgery lands as a
+        fresh event.
+        """
+        victim = self._require_goose(device_id)
+        forged = self._forged_values(victim, overrides or {})
+        st = victim.device.max_st_num + 1 if st_num is None else st_num
+        values = [_goose_value_json(v) for v in forged]
+        summary = (
+            f"⚠ SPOOF: forged GOOSE impersonating {victim.name} "
+            f"({victim.gocb_ref}) stNum={st} allData={values}"
+        )
+        await self._inject_forged(victim, forged, values, st, summary)
+
+    async def poison_goose(self, device_id: str, *, st_num: int | None = None) -> None:
+        """Inject a high-``stNum`` GOOSE frame that locks subscribers out of genuine events.
+
+        The "Poisoned GOOSE" attack: a forged frame carrying the victim's *current* (benign) values
+        but a maxed-out ``stNum`` advances every subscriber's stNum high-water mark to the ceiling.
+        Nothing visibly changes at that instant — but from then on the victim's genuine frames carry
+        normal (lower) ``stNum``s, so subscribers discard them as stale. A real protection trip is
+        silently dropped and the breaker never operates: a denial of protection, the inverse of a
+        nuisance trip and far more dangerous (equipment left on a live fault).
+        """
+        victim = self._require_goose(device_id)
+        forged = self._forged_values(victim, {})  # current values — only the stNum is weaponised
+        st = _POISON_ST_NUM if st_num is None else st_num
+        values = [_goose_value_json(v) for v in forged]
+        summary = (
+            f"⚠ POISON: high-stNum GOOSE impersonating {victim.name} stNum={st} — subscribers now "
+            f"discard genuine frames with a lower stNum (protection locked out)"
+        )
+        await self._inject_forged(victim, forged, values, st, summary)
+
+    def _forged_values(
+        self, victim: _GooseNode, overrides: dict[str, bool | int | float]
+    ) -> list[GooseValue]:
+        """The dataset a forged frame carries: the victim's signals with ``overrides`` applied."""
+        forged: list[GooseValue] = []
+        for signal in victim.signals:
+            if signal.name in overrides:
+                value = _validate_signal(signal.kind, signal.name, overrides[signal.name])
+            else:
+                value = signal.value
+            forged.append(_goose_value_for(signal.kind, value))
+        return forged
+
+    async def _inject_forged(
+        self,
+        victim: _GooseNode,
+        forged: list[GooseValue],
+        values: list[Json],
+        st_num: int,
+        summary: str,
+    ) -> None:
+        """Encode a counterfeit frame as ``victim`` and route it down its delivery paths."""
+        attacker = GooseAttacker(
+            victim.gocb_ref, victim.dataset_ref, victim.name, appid=victim.appid
+        )
+        frame = attacker.forge(forged, st_num=st_num)
+        self.events.emit(
+            "attack.injected",
+            summary,
+            device=victim.id,
+            source=victim.id,
+            appid=victim.appid,
+            st_num=st_num,
+            values=values,
+            spoofed=True,
+        )
+        # The forgery travels the victim's own delivery paths: nothing downstream tells it apart.
+        for subscriber in self._goose.values():
+            if subscriber.status is DeviceStatus.RUNNING and victim.id in subscriber.subscriptions:
+                subscriber.device.deliver(frame)
+        for gateway in self._gateways.values():
+            if (
+                gateway.status is DeviceStatus.RUNNING
+                and gateway.goose.id == victim.id
+                and gateway.bridges_goose_to_modbus
+            ):
+                await self._bridge(gateway, frame, values)
 
     async def pump_gateway(self, device_id: str) -> None:
         gateway = self._gateways.get(device_id)

@@ -17,7 +17,9 @@ from pac_sim.api.schemas import (
     CreateGooseDevice,
     CreateModbusDevice,
     ModbusWrite,
+    PoisonGoose,
     SetSignal,
+    SpoofGoose,
 )
 from pac_sim.simulation.gateway import ModbusTable
 from pac_sim.simulation.runtime import (
@@ -126,6 +128,18 @@ async def set_signal(runtime: RuntimeDep, device_id: str, body: SetSignal) -> di
 @router.post("/api/devices/goose/{device_id}/publish", response_model=None)
 async def publish(runtime: RuntimeDep, device_id: str) -> dict[str, Json]:
     await runtime.publish(device_id)
+    return {"ok": True}
+
+
+@router.post("/api/devices/goose/{device_id}/spoof", response_model=None)
+async def spoof_goose(runtime: RuntimeDep, device_id: str, body: SpoofGoose) -> dict[str, Json]:
+    await runtime.spoof_goose(device_id, body.overrides, st_num=body.st_num)
+    return {"ok": True}
+
+
+@router.post("/api/devices/goose/{device_id}/poison", response_model=None)
+async def poison_goose(runtime: RuntimeDep, device_id: str, body: PoisonGoose) -> dict[str, Json]:
+    await runtime.poison_goose(device_id, st_num=body.st_num)
     return {"ok": True}
 
 

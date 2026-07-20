@@ -8,8 +8,10 @@ Example:
     The preset scenarios are keyed by id:
 
     ```pycon
-    >>> sorted(SCENARIOS)
-    ['concentrator', 'goose-to-modbus', 'goose-trip', 'modbus-to-goose']
+    >>> sorted(SCENARIOS)[:3]
+    ['concentrator', 'goose-poison', 'goose-spoof']
+    >>> sorted(SCENARIOS)[3:]
+    ['goose-to-modbus', 'goose-trip', 'modbus-to-goose']
     >>> SCENARIOS["goose-trip"].name
     'GOOSE protection trip'
 
@@ -128,6 +130,44 @@ _SCENARIO_LIST: tuple[Scenario, ...] = (
                 modbus="SCADA-MB",
                 mappings=(MapSpec("modbus_to_goose", "cmd", "coils", 0),),
                 poll_interval_ms=500,
+            ),
+        ),
+    ),
+    Scenario(
+        id="goose-poison",
+        name="Poisoned GOOSE — high-stNum protection lockout (DoS)",
+        description="CYBER-ATTACK DEMO. RELAY publishes trip=false to a breaker. A subscriber only "
+        "acts on frames whose stNum advances, so an attacker forges ONE frame with a maxed-out "
+        "stNum to poison that high-water mark. Steps: Start both, Publish RELAY (baseline). Click "
+        "POISON on RELAY. Then simulate a real fault: set RELAY trip=true and Publish — the real "
+        "trip carries a normal (lower) stNum, so the breaker DISCARDS it as stale (see the red "
+        "'IGNORED stale frame' log line). Protection is locked out and the breaker stays closed on "
+        "a fault — the inverse of a nuisance trip, and more dangerous (equipment damage).",
+        goose=(
+            GooseSpec("RELAY", signals=(SignalSpec("trip", "bool"),)),
+            GooseSpec("BREAKER", subscribes_to=("RELAY",)),
+        ),
+    ),
+    Scenario(
+        id="goose-spoof",
+        name="GOOSE spoofing attack (no authentication)",
+        description="CYBER-ATTACK DEMO. RELAY publishes trip=false, a breaker subscribes, and a "
+        "gateway mirrors the trip into a Modbus point a SCADA master polls. Base GOOSE has no "
+        "authentication, so an attacker on the LAN can forge a frame as RELAY. Steps: Start all, "
+        "Publish RELAY once (baseline). Then on RELAY set trip=true in the field but click SPOOF "
+        "(not Set): RELAY's real trip stays false, yet BREAKER receives trip=true and SCADA-MB "
+        "discrete_inputs[0] reads 1 — a breaker trip that never physically happened.",
+        goose=(
+            GooseSpec("RELAY", signals=(SignalSpec("trip", "bool"),)),
+            GooseSpec("BREAKER", subscribes_to=("RELAY",)),
+        ),
+        modbus=(ModbusSpec("SCADA-MB"),),
+        gateways=(
+            GatewaySpec(
+                "GW",
+                goose="RELAY",
+                modbus="SCADA-MB",
+                mappings=(MapSpec("goose_to_modbus", "trip", "discrete_inputs", 0),),
             ),
         ),
     ),

@@ -45,6 +45,19 @@ class SetSignal(BaseModel):
     value: bool | int | float
 
 
+class SpoofGoose(BaseModel):
+    """Forge a GOOSE frame impersonating a GOOSE device (attack simulation)."""
+
+    overrides: dict[str, bool | int | float] = Field(default_factory=dict)
+    st_num: int | None = None
+
+
+class PoisonGoose(BaseModel):
+    """Inject a high-``stNum`` GOOSE frame to lock subscribers out of genuine events."""
+
+    st_num: int | None = None
+
+
 class ModbusWrite(BaseModel):
     table: Literal["coils", "discrete_inputs", "holding_registers", "input_registers"]
     address: int

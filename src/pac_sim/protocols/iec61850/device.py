@@ -97,6 +97,15 @@ class GooseDevice:
     def name(self) -> str:
         return self.ied.name
 
+    @property
+    def max_st_num(self) -> int:
+        """The highest ``stNum`` across the device's control blocks (0 if none published).
+
+        Useful to an observer (or an attacker sniffing the bus) that wants to pick a ``stNum``
+        ahead of the device's current state so a subscriber treats a new frame as a fresh event.
+        """
+        return max((block.publisher.st_num for block in self._blocks), default=0)
+
     def add_control_block(
         self,
         gocb_ref: str,

@@ -5,6 +5,7 @@ data attribute, plus datasets) and a GOOSE publish/subscribe implementation with
 and layer-2 framing.
 """
 
+from pac_sim.protocols.iec61850.attacks import GooseAttacker
 from pac_sim.protocols.iec61850.device import GooseDevice
 from pac_sim.protocols.iec61850.exceptions import (
     GooseDecodeError,
@@ -41,6 +42,7 @@ __all__ = [
     "DataObject",
     "DataSet",
     "FunctionalConstraint",
+    "GooseAttacker",
     "GooseDecodeError",
     "GooseDevice",
     "GooseFrame",

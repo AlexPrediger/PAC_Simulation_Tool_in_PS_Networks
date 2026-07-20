@@ -22,6 +22,211 @@
           </div>
           <div class="hint" id="scenario-desc"></div>
         </div>
+
+        <details id="mb-explainer" class="explainer" open>
+          <summary>How the Modbus protocol works</summary>
+          <div class="ex-body">
+            <p class="ex-lead">
+              Modbus is a <b>request/response</b> protocol: one <b>client</b>
+              (master) polls one or more <b>servers</b> (slaves). The client always
+              initiates — a server only ever answers, never on its own. Here is a
+              short TCP session between a client and a device at unit&nbsp;1.
+            </p>
+
+            <ol class="sess-steps">
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">1</span> Connect
+                  <span class="sess-tag startup">startup</span></div>
+                <div class="sess-note">
+                  The client opens a TCP socket to the server on port <code>502</code>.
+                  Modbus has no session handshake or login — once the socket is up, the
+                  client simply starts sending requests.
+                </div>
+              </li>
+
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">2</span> Read holding registers
+                  <span class="sess-tag read">read · FC03</span></div>
+                <div class="sess-msg req"><span class="sess-dir">request ▶</span>
+                  <code class="sess-bytes"><span class="hdr">00 01 00 00 00 06 01</span> <span class="payload">03 00 00 00 02</span></code></div>
+                <div class="sess-gloss">read <b>2</b> registers starting at address <b>0</b></div>
+                <div class="sess-msg res"><span class="sess-dir">◀ response</span>
+                  <code class="sess-bytes"><span class="hdr">00 01 00 00 00 07 01</span> <span class="payload">03 04 00 E6 00 E7</span></code></div>
+                <div class="sess-gloss">4 data bytes → values <b>[230, 231]</b></div>
+              </li>
+
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">3</span> Write single register
+                  <span class="sess-tag write">write · FC06</span></div>
+                <div class="sess-msg req"><span class="sess-dir">request ▶</span>
+                  <code class="sess-bytes"><span class="hdr">00 02 00 00 00 06 01</span> <span class="payload">06 00 02 00 2A</span></code></div>
+                <div class="sess-gloss">write <b>42</b> (<code>0x2A</code>) to holding register <b>2</b></div>
+                <div class="sess-msg res"><span class="sess-dir">◀ response</span>
+                  <code class="sess-bytes"><span class="hdr">00 02 00 00 00 06 01</span> <span class="payload">06 00 02 00 2A</span></code></div>
+                <div class="sess-gloss">the request is echoed back — write confirmed</div>
+              </li>
+
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">4</span> When something is wrong
+                  <span class="sess-tag error">exception</span></div>
+                <div class="sess-msg req"><span class="sess-dir">request ▶</span>
+                  <code class="sess-bytes"><span class="hdr">00 03 00 00 00 06 01</span> <span class="payload">03 FF FF 00 01</span></code></div>
+                <div class="sess-gloss">read holding register <b>65535</b> — out of this device's range</div>
+                <div class="sess-msg res err"><span class="sess-dir">◀ response</span>
+                  <code class="sess-bytes"><span class="hdr">00 03 00 00 00 03 01</span> <span class="payload">83 02</span></code></div>
+                <div class="sess-gloss">
+                  <code>83</code> = FC <code>03</code> with the high bit set
+                  (<code>| 0x80</code>); code <code>02</code> =
+                  <span class="exc">illegal data address</span>
+                </div>
+              </li>
+            </ol>
+
+            <div class="sess-legend">
+              Every frame is
+              <code class="sess-bytes"><span class="hdr">MBAP header</span> <span class="payload">function code + data</span></code>.
+              The header (transaction id · length · unit id) is Modbus <b>TCP</b>;
+              the PDU after it is identical on any transport.
+            </div>
+            <p class="ex-note">
+              Nothing is sent unsolicited, so a value only reaches the client when it
+              <b>polls</b> — which is exactly why the gateway scans Modbus on an interval.
+            </p>
+
+            <details class="sess-ref">
+              <summary>Data tables &amp; function codes</summary>
+              <table class="ex-tbl">
+                <thead>
+                  <tr><th>Table</th><th>Width</th><th>Client access</th><th>Read</th><th>Write</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Coils</td><td>1-bit</td><td class="rw">read / write</td><td>FC01</td><td>FC05 · FC15</td></tr>
+                  <tr><td>Discrete inputs</td><td>1-bit</td><td class="ro">read-only</td><td>FC02</td><td>—</td></tr>
+                  <tr><td>Holding registers</td><td>16-bit</td><td class="rw">read / write</td><td>FC03</td><td>FC06 · FC16</td></tr>
+                  <tr><td>Input registers</td><td>16-bit</td><td class="ro">read-only</td><td>FC04</td><td>—</td></tr>
+                </tbody>
+              </table>
+              <p class="ex-note">
+                The read-only tables model physical inputs — the device drives them,
+                the client can only read. Each table addresses <code>0…65535</code>.
+              </p>
+            </details>
+          </div>
+        </details>
+
+        <details id="goose-explainer" class="explainer" open>
+          <summary>How IEC 61850 GOOSE works</summary>
+          <div class="ex-body">
+            <p class="ex-lead">
+              GOOSE (Generic Object-Oriented Substation Event, IEC 61850-8-1) is
+              <b>publish/subscribe</b> multicast over raw layer-2 Ethernet, for the
+              most time-critical signals — trips and interlocks. There is no request
+              and no acknowledgement: the publisher just multicasts, and any IED
+              configured to listen reacts. It is <b>event-driven with retransmission</b>.
+            </p>
+
+            <ol class="sess-steps">
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">1</span> Publish &amp; subscribe
+                  <span class="sess-tag startup">setup</span></div>
+                <div class="sess-note">
+                  The publisher multicasts every frame to the reserved group MAC
+                  <code>01:0C:CD:01:00:00</code> — no IP, no TCP, no connection.
+                  Subscribers pick their streams out by <code>APPID</code> +
+                  <code>gocbRef</code>.
+                </div>
+                <div class="sess-msg pub"><span class="sess-dir">multicast ▶</span>
+                  <code class="sess-bytes"><span class="hdr">01 0C CD 01 00 00 · 88 B8 · APPID 00 01</span> <span class="payload">61 … APDU</span></code></div>
+                <div class="sess-gloss">EtherType <code>0x88B8</code> · the APDU begins with BER tag <code>0x61</code></div>
+              </li>
+
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">2</span> Heartbeat
+                  <span class="sess-tag startup">steady state</span></div>
+                <div class="sess-note">
+                  With nothing changing, the publisher keeps re-sending the same
+                  values on a slow cycle so subscribers know it is alive.
+                </div>
+                <div class="sess-msg pub"><span class="sess-dir">publish ▶</span>
+                  <span class="sess-txt">stNum <b>1</b> · sqNum <b>9</b> · allData <b>[false]</b></span></div>
+                <div class="sess-gloss">retransmission — <b>sqNum</b> advances, <b>stNum</b> unchanged</div>
+              </li>
+
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">3</span> State change
+                  <span class="sess-tag event">event</span></div>
+                <div class="sess-note">
+                  A value changes — a protection <b>trip</b> goes true. The publisher
+                  sends at once with <b>stNum + 1</b> and <b>sqNum reset to 0</b>, then a
+                  rapid burst of retransmissions with the gap growing back toward the
+                  heartbeat. That burst is how GOOSE meets sub-4&nbsp;ms protection timing.
+                </div>
+                <div class="sess-msg pub"><span class="sess-dir">publish ▶</span>
+                  <span class="sess-txt">stNum <b>2</b> · sqNum <b>0</b> · allData <b>[true]</b> ⚡</span></div>
+                <div class="sess-gloss">new state — sent immediately, then re-sent fast</div>
+              </li>
+
+              <li class="sess-step">
+                <div class="sess-step-h"><span class="sess-num">4</span> React &amp; supervise
+                  <span class="sess-tag stale">liveness</span></div>
+                <div class="sess-msg ok"><span class="sess-dir">subscriber</span>
+                  <span class="sess-txt">stNum <b>1 → 2</b> ⇒ a real event (not a heartbeat) → operate (trip the breaker)</span></div>
+                <div class="sess-msg warn"><span class="sess-dir">supervision</span>
+                  <span class="sess-txt">no frame within <b>timeAllowedToLive</b> ⇒ publisher marked <b>stale</b> (cut cable / dead IED)</span></div>
+              </li>
+            </ol>
+
+            <b class="ex-h">stNum / sqNum over time</b>
+            <table class="ex-tbl">
+              <thead>
+                <tr><th>frame</th><th>stNum</th><th>sqNum</th><th>allData</th><th>what</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>heartbeat</td><td class="st">1</td><td class="sq">8</td><td>[false]</td><td class="mut">steady — re-sent slowly</td></tr>
+                <tr><td>heartbeat</td><td class="st">1</td><td class="sq">9</td><td>[false]</td><td class="mut">sqNum++ only</td></tr>
+                <tr class="change"><td>⚡ trip</td><td class="st">2</td><td class="sq">0</td><td>[true]</td><td class="mut">state change → stNum++, sqNum=0</td></tr>
+                <tr><td>retransmit</td><td class="st">2</td><td class="sq">1</td><td>[true]</td><td class="mut">fast burst…</td></tr>
+                <tr><td>retransmit</td><td class="st">2</td><td class="sq">2</td><td>[true]</td><td class="mut">…interval doubling</td></tr>
+                <tr><td>steady</td><td class="st">2</td><td class="sq">7</td><td>[true]</td><td class="mut">back to heartbeat rate</td></tr>
+              </tbody>
+            </table>
+
+            <div class="sess-legend">
+              Each frame is
+              <code class="sess-bytes"><span class="hdr">Ethernet header · APPID · length</span> <span class="payload">GOOSE APDU</span></code>.
+              The APDU carries <code>gocbRef</code>, <code>stNum</code>, <code>sqNum</code>,
+              the event timestamp <code>t</code>, <code>timeAllowedToLive</code>, and
+              <code>allData</code> (the dataset values) — all BER-encoded.
+            </div>
+            <p class="ex-note">
+              GOOSE is peer-to-peer between IEDs. To reach a SCADA master, the
+              <b>gateway</b> subscribes to the stream and copies its values into Modbus.
+            </p>
+
+            <details class="sess-ref">
+              <summary>Information model &amp; addressing</summary>
+              <p class="sess-note">
+                A value is addressed by object reference
+                <code>LDName/LNName.DoName.DaName</code> — e.g.
+                <code>RelayLD/LLN0.Trip.stVal</code>. A <b>dataset</b> groups the
+                references published together in one GOOSE stream.
+              </p>
+              <table class="ex-tbl">
+                <thead>
+                  <tr><th>Level</th><th>Example</th><th>Is</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>IED / server</td><td>Relay</td><td class="mut">a physical device</td></tr>
+                  <tr><td>Logical device</td><td>RelayLD</td><td class="mut">groups logical nodes</td></tr>
+                  <tr><td>Logical node</td><td>LLN0 · XCBR1</td><td class="mut">a function</td></tr>
+                  <tr><td>Data object</td><td>Trip · Pos</td><td class="mut">a signal</td></tr>
+                  <tr><td>Data attribute</td><td>stVal · q · t</td><td class="mut">the leaf value</td></tr>
+                </tbody>
+              </table>
+            </details>
+          </div>
+        </details>
+
         <details>
           <summary>Create devices</summary>
           <div style="display:grid; grid-template-columns: repeat(auto-fill,minmax(260px,1fr)); gap:12px; margin-top:12px;">
