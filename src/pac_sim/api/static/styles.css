@@ -83,63 +83,69 @@ summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 #seq svg .msg { font-size: 11px; fill: var(--text); }
 #seq svg .msg.self { fill: var(--muted); }
 
-/* Protocol explainer (How Modbus works) */
+/* Protocol explainers (Modbus / IEC 61850) */
 .explainer { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; }
 .explainer > summary { padding: 12px 14px; font-weight: 600; }
 .explainer[open] > summary { border-bottom: 1px solid var(--line); }
 .ex-body { padding: 12px 14px 14px; }
-.ex-lead { margin: 0 0 14px; }
+.ex-lead { margin: 0 0 12px; }
 .ex-lead b, .ex-note b { color: var(--text); }
-.ex-note { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
-.ex-h { display: block; margin: 18px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+.ex-note { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+.ex-h { display: block; margin: 18px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
 
-/* step-by-step master/slave session */
-.sess-steps { list-style: none; margin: 4px 0 0; padding: 0; }
-.sess-step { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: var(--panel2); }
-.sess-step-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
-.sess-num { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--line); font-size: 11px; font-weight: 700; flex: none; }
-.sess-tag { margin-left: auto; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
-.sess-tag.startup { background: color-mix(in srgb, var(--muted) 22%, transparent); color: var(--muted); }
-.sess-tag.read { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
-.sess-tag.write { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
-.sess-tag.error { background: color-mix(in srgb, var(--err) 20%, transparent); color: var(--err); }
-.sess-note { color: var(--muted); font-size: 12px; margin-top: 6px; }
-.sess-msg { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--line); }
-.sess-msg.req { border-color: var(--accent); }
-.sess-msg.res { border-color: var(--ok); }
-.sess-msg.res.err { border-color: var(--err); }
-.sess-dir { font-size: 10px; color: var(--muted); white-space: nowrap; min-width: 60px; }
-.sess-bytes { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; letter-spacing: .5px; word-break: break-word; }
-.sess-bytes .hdr { color: var(--muted); }
-.sess-bytes .payload { color: var(--text); font-weight: 600; }
-.sess-gloss { font-size: 11px; color: var(--muted); margin: 3px 0 0 68px; }
-.sess-gloss b { color: var(--text); }
-.sess-legend { font-size: 11px; color: var(--muted); margin-top: 12px; padding: 9px 11px; border: 1px dashed var(--line); border-radius: 6px; }
-.sess-legend b { color: var(--text); }
+/* collapsible reference tables */
+.sess-note { color: var(--muted); font-size: 12px; margin: 6px 0; }
 .sess-ref { margin-top: 14px; }
 .sess-ref > summary { color: var(--accent); font-size: 12px; }
 .sess-ref[open] > summary { margin-bottom: 8px; }
-
-/* data-table reference */
 .ex-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ex-tbl th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 .ex-tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ex-tbl tbody tr:last-child td { border-bottom: 0; }
 .ex-tbl td.rw { color: var(--ok); }
 .ex-tbl td.ro { color: var(--warn); }
-.exc { color: var(--err); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
-
-/* GOOSE (publish/subscribe) additions */
-.sess-tag.event { background: color-mix(in srgb, var(--pub) 24%, transparent); color: var(--pub); }
-.sess-tag.stale { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
-.sess-msg.pub { border-color: var(--pub); }
-.sess-msg.ok { border-color: var(--ok); }
-.sess-msg.warn { border-color: var(--warn); }
-.sess-msg .sess-txt { font-size: 11px; }
-.sess-msg .sess-txt b { color: var(--text); }
-/* stNum / sqNum timeline */
-.ex-tbl td.st { color: var(--pub); font-weight: 600; }
-.ex-tbl td.sq { color: var(--accent); }
 .ex-tbl td.mut { color: var(--muted); font-family: inherit; }
-.ex-tbl tr.change td { background: color-mix(in srgb, var(--pub) 13%, transparent); }
-.ex-tbl tr.change td:first-child { color: var(--pub); font-weight: 600; }
+
+/* animated state-machine diagram + its description */
+.sm-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-top: 4px; }
+.sm-row.modbus { --sm: var(--accent); }
+.sm-row.goose { --sm: var(--pub); }
+.sm-fig { flex: 0 0 340px; max-width: 100%; }
+.sm { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.sm svg { display: block; width: 100%; height: auto; }
+.sm .node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: stroke .25s, fill .25s; }
+.sm .node .lbl { fill: var(--text); font: 600 12px ui-sans-serif, system-ui, sans-serif; }
+.sm .node .sub { fill: var(--muted); font: 10px ui-sans-serif, system-ui, sans-serif; }
+.sm .node.active rect { stroke: var(--sm); fill: color-mix(in srgb, var(--sm) 17%, var(--panel)); }
+.sm .edge path { fill: none; stroke: var(--line); stroke-width: 1.6; transition: stroke .25s; }
+.sm .edge .head { fill: var(--line); transition: fill .25s; }
+.sm .edge .elbl { fill: var(--muted); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sm .edge.k-event path { stroke: color-mix(in srgb, var(--pub) 55%, var(--line)); }
+.sm .edge.k-event .head { fill: color-mix(in srgb, var(--pub) 55%, var(--line)); }
+.sm .edge.k-warn path { stroke: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.sm .edge.k-warn .head { fill: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.sm .edge.k-error path { stroke: color-mix(in srgb, var(--err) 50%, var(--line)); stroke-dasharray: 5 4; }
+.sm .edge.k-error .head { fill: color-mix(in srgb, var(--err) 50%, var(--line)); }
+.sm .edge.active path { stroke: var(--sm); stroke-width: 2.4; }
+.sm .edge.active .head { fill: var(--sm); }
+.sm .edge.active.k-event path { stroke: var(--pub); }
+.sm .edge.active.k-event .head { fill: var(--pub); }
+.sm .edge.active.k-warn path { stroke: var(--warn); }
+.sm .edge.active.k-warn .head { fill: var(--warn); }
+.sm .edge.active.k-error path { stroke: var(--err); }
+.sm .edge.active.k-error .head { fill: var(--err); }
+.sm-cap { margin: 8px 2px 0; min-height: 17px; font-size: 12px; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sm-cap.k-error { color: var(--err); }
+.sm-cap.k-event { color: var(--pub); }
+.sm-cap.k-warn { color: var(--warn); }
+
+/* description beside the diagram */
+.sm-desc { flex: 1 1 250px; min-width: 230px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.sm-desc p { margin: 0 0 9px; }
+.sm-desc p:last-child { margin-bottom: 0; }
+.sm-desc b { color: var(--text); }
+.sm-desc code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.sm-states { list-style: none; margin: 2px 0 10px; padding: 0; }
+.sm-states li { position: relative; padding: 5px 0 5px 15px; border-bottom: 1px solid var(--line); }
+.sm-states li:last-child { border-bottom: 0; }
+.sm-states li::before { content: ""; position: absolute; left: 0; top: 11px; width: 7px; height: 7px; border-radius: 50%; background: var(--sm); }
