@@ -49,14 +49,16 @@ def build_sim_device(device: ModbusDevice) -> SimDevice:
     so size the device's blocks to what you actually need before serving.
 
     Example:
-        Every table must have at least one address:
+        Every table must have at least one address, or the call is rejected:
 
         ```{python}
-        #| error: true
         from pac_sim.protocols.legacy.modbus import ModbusDevice
         from pac_sim.protocols.legacy.modbus.tcp_server import build_sim_device
 
-        build_sim_device(ModbusDevice(coil_count=0))
+        try:
+            build_sim_device(ModbusDevice(coil_count=0))
+        except ValueError as exc:
+            print(exc)
         ```
 
     Raises:

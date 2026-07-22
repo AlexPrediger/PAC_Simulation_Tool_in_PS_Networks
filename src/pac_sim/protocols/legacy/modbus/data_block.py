@@ -68,11 +68,14 @@ class DataBlock:
 
         Example:
             ```{python}
-            #| error: true
             from pac_sim.protocols.legacy.modbus.data_block import DataBlock
+            from pac_sim.protocols.legacy.modbus.exceptions import ModbusError
 
             coils = DataBlock(8, max_value=1)
-            coils.set(0, [2])  # 2 exceeds max_value=1 -> ModbusError, nothing written
+            try:
+                coils.set(0, [2])  # 2 exceeds max_value=1
+            except ModbusError as exc:
+                print(exc)  # validated up front, so nothing was written
             ```
         """
         items = list(values)
