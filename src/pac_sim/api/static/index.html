@@ -28,31 +28,35 @@
           <div class="ex-body">
             <p class="ex-lead">
               Modbus is <b>request/response</b>: a <b>client</b> (master) polls one
-              or more <b>servers</b> (slaves). The client drives every exchange — the
-              server only ever answers. Each transaction is a small state machine
-              (the diagram below runs on its own):
+              or more <b>servers</b> (slaves). Below is a real exchange between two
+              devices — each frame timed for the bus speed you pick:
             </p>
             <div class="sm-row modbus">
               <div class="sm-fig">
+                <div class="seq-ctl">
+                  <label for="spd-modbus">Bus speed</label>
+                  <select id="spd-modbus"></select>
+                  <span class="seq-total" id="tot-modbus"></span>
+                </div>
                 <div class="sm" id="sm-modbus"></div>
                 <div class="sm-cap" id="cap-modbus">—</div>
               </div>
               <div class="sm-desc">
-                <p>The client's transaction cycle — the glowing node is the current
-                  state, the glowing arrow the transition it just took.</p>
+                <p>Read it top to bottom: time runs down the left edge, and every arrow
+                  is one frame on the wire. The <b>master</b> asks, the <b>slave</b>
+                  answers — the slave never starts an exchange.</p>
                 <ul class="sm-states">
-                  <li><b>Idle</b> — TCP is up and the client is ready; every request is
-                    issued from here.</li>
-                  <li><b>Awaiting reply</b> — a request is outstanding; the client blocks
-                    until the server answers or the timeout fires.</li>
-                  <li><b>Disconnected</b> — no socket; a timeout drops back here, then the
-                    client reconnects on <code>:502</code>.</li>
+                  <li><b>Request →</b> function code + address + quantity.</li>
+                  <li><b>← Response</b> the data, an echo of a write, or an
+                    <b>exception</b> (function code <code>+ 0x80</code>).</li>
+                  <li><b>t3.5 silence</b> — 3.5 character times of idle line mark the end
+                    of a frame on a serial bus (fixed 1.75 ms above 19200 baud).</li>
                 </ul>
-                <p>The client always initiates — a <b>read</b> (FC01–04) or a <b>write</b>
-                  (FC05/06/0F/10). The server replies with the data, an echo of the write,
-                  or an <b>exception</b> (function code <code>+ 0x80</code>). It never
-                  speaks unsolicited, so a SCADA image is only ever as fresh as the last
-                  poll.</p>
+                <p>Timings come from the speed you pick and the real frame sizes: RTU
+                  sends <b>11 bits per byte</b> (start + 8 data + parity/stop), so one
+                  byte costs <code>11 / baud</code>. Switch to <b>100 Mbit/s · TCP</b>
+                  and the CRC and silent intervals give way to an MBAP header — the same
+                  exchange drops from tens of milliseconds to microseconds.</p>
               </div>
             </div>
             <p class="ex-note">
@@ -87,55 +91,37 @@
             <p class="ex-lead">
               GOOSE (IEC 61850-8-1) is <b>publish/subscribe</b> multicast over raw
               layer-2 Ethernet for the most time-critical signals — trips and
-              interlocks. No request, no acknowledgement; it is <b>event-driven with
-              retransmission</b>. The publisher cycles through a retransmission state
-              machine — <b>stNum</b> bumps on a change, <b>sqNum</b> on each resend:
+              interlocks. Below is a real exchange between two IEDs, timed the same way:
             </p>
             <div class="sm-row goose">
               <div class="sm-fig">
-                <div class="sm" id="sm-goose-pub"></div>
-                <div class="sm-cap" id="cap-goose-pub">—</div>
+                <div class="seq-ctl">
+                  <label for="spd-goose">Link speed</label>
+                  <select id="spd-goose"></select>
+                  <span class="seq-total" id="tot-goose"></span>
+                </div>
+                <div class="sm" id="sm-goose"></div>
+                <div class="sm-cap" id="cap-goose">—</div>
               </div>
               <div class="sm-desc">
-                <p>The retransmission profile — how one publisher keeps every subscriber
-                  current without anyone asking.</p>
+                <p>Same top-to-bottom reading — but notice every arrow points the
+                  <b>same way</b>. The publisher multicasts and nobody replies: there is
+                  no request and no acknowledgement.</p>
                 <ul class="sm-states">
-                  <li><b>Stable (T0)</b> — nothing changed; the same values are
-                    re-multicast slowly. <code>sqNum</code> ticks up while
-                    <code>stNum</code> holds — a heartbeat that proves the link is alive.</li>
-                  <li><b>Burst (T1)</b> — a value changed: <code>stNum</code>++,
-                    <code>sqNum</code> = 0, sent instantly then re-sent very fast.</li>
-                  <li><b>T2 / T3</b> — each resend waits a little longer, ramping the rate
-                    back down to the heartbeat.</li>
+                  <li><b>Heartbeat</b> — the same values re-sent every <code>T0</code>
+                    (~1 s) so subscribers know the link is alive; <code>sqNum</code>
+                    increments while <code>stNum</code> holds.</li>
+                  <li><b>⚡ Event</b> — on a change <code>stNum</code>++ and
+                    <code>sqNum</code> = 0, sent immediately.</li>
+                  <li><b>T1 → T2 → T3</b> — a burst of retransmissions, each gap growing
+                    back toward the heartbeat.</li>
                 </ul>
-                <p>GOOSE multicasts over raw Ethernet (EtherType <code>0x88B8</code>) with
-                  no handshake and no acknowledgement — the fast burst is redundancy in
-                  place of an ACK, and is how it meets the sub-4&nbsp;ms protection
-                  deadline.</p>
-              </div>
-            </div>
-
-            <b class="ex-h">The subscriber tracks liveness</b>
-            <div class="sm-row goose">
-              <div class="sm-fig">
-                <div class="sm" id="sm-goose-sub"></div>
-                <div class="sm-cap" id="cap-goose-sub">—</div>
-              </div>
-              <div class="sm-desc">
-                <p>How a listener decides whether the stream — and the publisher behind
-                  it — can still be trusted.</p>
-                <ul class="sm-states">
-                  <li><b>Waiting</b> — nothing received yet.</li>
-                  <li><b>Live</b> — frames arrive within <code>timeAllowedToLive</code>;
-                    each one resets the deadline. A jump in <code>stNum</code> is a real
-                    event → act on it.</li>
-                  <li><b>Stale</b> — the deadline passed with no frame: the publisher or
-                    its cable is presumed lost, and the value is no longer trusted until a
-                    frame returns.</li>
-                </ul>
-                <p>Because every frame promises the next within
-                  <code>timeAllowedToLive</code>, supervision is built in — a cut cable or
-                  a dead IED is detected in milliseconds, with no polling.</p>
+                <p>Wire time is negligible — a ~133-byte frame is about <b>10 µs</b> at
+                  100 Mbit/s. What matters is the retransmission profile: the first
+                  repeat lands within <b>4 ms</b>, which is how GOOSE meets the
+                  protection deadline with no acknowledgement. If a frame fails to arrive
+                  within <code>timeAllowedToLive</code>, the subscriber marks the
+                  publisher <b>stale</b> — supervision comes for free.</p>
               </div>
             </div>
 

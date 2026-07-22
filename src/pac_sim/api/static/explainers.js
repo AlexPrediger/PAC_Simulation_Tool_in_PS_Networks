@@ -1,224 +1,218 @@
-// Animated protocol state-machine diagrams (Modbus + IEC 61850 GOOSE).
-// Each machine is pure data (nodes, edges, an animation sequence); the renderer
-// draws an SVG and a small timer walks the sequence, highlighting the current
-// state + transition and updating a caption. Self-contained; touches only its
-// own DOM ids.
+// Protocol sequence diagrams: two devices, steps top-to-bottom, arrows showing
+// who requests and who answers, with real on-the-wire timing derived from the
+// selected bus speed.
+//
+// Timing model
+//   Modbus RTU  : 11 bits per character (1 start + 8 data + parity/stop), so
+//                 frame time = bytes * 11 / baud. Frames are separated by the
+//                 t3.5 silent interval (3.5 characters, or a fixed 1.75 ms
+//                 above 19200 baud, per the Modbus serial spec).
+//   Modbus TCP  : 8 bits per byte on Ethernet, MBAP header instead of CRC and
+//                 no silent interval.
+//   GOOSE       : 8 bits per byte on Ethernet; the meaningful timing is the
+//                 retransmission profile (T1 -> T2 -> T3 -> T0), not the wire time.
 (function () {
   "use strict";
 
-  // -- geometry helpers -----------------------------------------------------
-  // Point on a node's rectangle border in the direction of (tx, ty).
-  function border(n, tx, ty) {
-    const dx = tx - n.cx, dy = ty - n.cy;
-    if (!dx && !dy) return { x: n.cx, y: n.cy };
-    const sx = dx ? n.w / 2 / Math.abs(dx) : Infinity;
-    const sy = dy ? n.h / 2 / Math.abs(dy) : Infinity;
-    const s = Math.min(sx, sy);
-    return { x: n.cx + dx * s, y: n.cy + dy * s };
+  const fmt = (ms) => {
+    if (!ms) return "0 ms";
+    if (ms < 0.001) return (ms * 1e6).toFixed(0) + " ns";
+    if (ms < 1) return (ms * 1000).toFixed(1) + " µs";
+    if (ms < 1000) return ms.toFixed(ms < 10 ? 2 : 1) + " ms";
+    return (ms / 1000).toFixed(2) + " s";
+  };
+
+  function frameBytes(step, speed) {
+    return speed.mode === "rtu" ? step.rtu : speed.mode === "tcp" ? step.tcp : step.eth;
   }
 
-  // Arrowhead polygon with its tip at `tip`, pointing away from (fx, fy).
+  function frameMs(step, speed) {
+    const bits = speed.mode === "rtu" ? 11 : 8;
+    return (frameBytes(step, speed) * bits * 1000) / speed.bps;
+  }
+
+  function gapMs(step, speed) {
+    if (step.ms != null) return step.ms; // protocol interval (GOOSE T1/T2/T3/T0)
+    if (speed.mode !== "rtu") return null; // no silent interval off the serial bus
+    // t3.5: 3.5 character times, but fixed at 1.75 ms above 19200 baud.
+    return speed.bps > 19200 ? 1.75 : (step.chars * 11 * 1000) / speed.bps;
+  }
+
+  // Steps that actually apply at this speed (silent intervals are serial-only).
+  function activeSteps(m, speed) {
+    return m.steps.filter((s) => s.t !== "g" || gapMs(s, speed) != null);
+  }
+
   function arrowHead(tip, fx, fy, len, w) {
     let dx = tip.x - fx, dy = tip.y - fy;
     const L = Math.hypot(dx, dy) || 1;
-    dx /= L;
-    dy /= L;
+    dx /= L; dy /= L;
     const bx = tip.x - dx * len, by = tip.y - dy * len;
     const px = -dy, py = dx;
     const f = (v) => v.toFixed(1);
     return `${f(tip.x)},${f(tip.y)} ${f(bx + px * w)},${f(by + py * w)} ${f(bx - px * w)},${f(by - py * w)}`;
   }
 
-  function edgeSvg(e, byId) {
-    const a = byId[e.from], b = byId[e.to];
-    const midx = (a.cx + b.cx) / 2, midy = (a.cy + b.cy) / 2;
-    let d, tip, fromPt, lx, ly;
-    if (e.curve) {
-      let dx = b.cx - a.cx, dy = b.cy - a.cy;
-      const L = Math.hypot(dx, dy) || 1;
-      const ctrl = { x: midx + (-dy / L) * e.curve, y: midy + (dx / L) * e.curve };
-      const s = border(a, ctrl.x, ctrl.y), t = border(b, ctrl.x, ctrl.y);
-      d = `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} Q ${ctrl.x.toFixed(1)} ${ctrl.y.toFixed(1)} ${t.x.toFixed(1)} ${t.y.toFixed(1)}`;
-      tip = t;
-      fromPt = ctrl;
-      lx = ctrl.x;
-      ly = ctrl.y;
-    } else {
-      const s = border(a, b.cx, b.cy), t = border(b, a.cx, a.cy);
-      d = `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} L ${t.x.toFixed(1)} ${t.y.toFixed(1)}`;
-      tip = t;
-      fromPt = s;
-      lx = midx;
-      ly = midy;
-    }
-    const head = arrowHead(tip, fromPt.x, fromPt.y, 9, 4.5);
-    const kind = e.kind ? " k-" + e.kind : "";
-    return (
-      `<g class="edge${kind}" data-edge="${e.from}>${e.to}">` +
-      `<path d="${d}"/><polygon class="head" points="${head}"/>` +
-      `<text class="elbl" x="${(lx + (e.ldx || 0)).toFixed(1)}" y="${(ly + (e.ldy || -4)).toFixed(1)}" text-anchor="middle">${e.label}</text></g>`
-    );
-  }
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 
-  function selfLoopSvg(e, byId) {
-    const n = byId[e.node];
-    const top = n.cy - n.h / 2, up = 20;
-    const x1 = n.cx - n.w * 0.22, x2 = n.cx + n.w * 0.22;
-    const d = `M ${x1} ${top} C ${x1} ${top - up} ${x2} ${top - up} ${x2} ${top}`;
-    const head = arrowHead({ x: x2, y: top }, x2, top - up, 7, 3.5);
-    const kind = e.kind ? " k-" + e.kind : "";
-    // Label beside the loop so it never clips above the diagram.
-    return (
-      `<g class="edge${kind}" data-edge="self:${e.node}">` +
-      `<path d="${d}"/><polygon class="head" points="${head}"/>` +
-      `<text class="elbl" x="${(x2 + 6).toFixed(1)}" y="${(top - up + 5).toFixed(1)}" text-anchor="start">${e.label}</text></g>`
-    );
-  }
-
-  function nodeSvg(n) {
-    const x = n.cx - n.w / 2, y = n.cy - n.h / 2;
-    const sub = n.sub
-      ? `<text class="sub" x="${n.cx}" y="${n.cy + 12}" text-anchor="middle">${n.sub}</text>`
-      : "";
-    const ly = n.sub ? n.cy - 2 : n.cy + 4;
-    return (
-      `<g class="node" data-node="${n.id}">` +
-      `<rect x="${x}" y="${y}" width="${n.w}" height="${n.h}" rx="9"/>` +
-      `<text class="lbl" x="${n.cx}" y="${ly}" text-anchor="middle">${n.label}</text>${sub}</g>`
-    );
-  }
+  const W = 560, GUT = 78, XA = 196, XB = 494;
+  const HEAD = 40, ROW_F = 44, ROW_G = 26;
 
   function render(m) {
-    const el = document.getElementById(m.el);
-    if (!el) return;
-    const byId = {};
-    m.nodes.forEach((n) => (byId[n.id] = n));
-    let s = `<svg viewBox="${m.viewBox}" role="img" aria-label="${m.aria}">`;
-    (m.edges || []).forEach((e) => (s += e.node ? selfLoopSvg(e, byId) : edgeSvg(e, byId)));
-    m.nodes.forEach((n) => (s += nodeSvg(n)));
-    el.innerHTML = s + "</svg>";
-  }
+    const host = document.getElementById(m.el);
+    if (!host) return;
+    const speed = m.speeds[m.speedIdx];
+    const steps = activeSteps(m, speed);
 
-  function applyStep(m) {
-    const el = document.getElementById(m.el);
-    if (!el) return;
-    el.querySelectorAll(".active,.k-error,.k-event,.k-warn").forEach((n) =>
-      n.classList.remove("active", "k-error", "k-event", "k-warn"),
-    );
-    const step = m.seq[m.i];
-    const node = el.querySelector(`[data-node="${step.node}"]`);
-    if (node) node.classList.add("active");
-    if (step.edge) {
-      const edge = el.querySelector(`[data-edge="${step.edge}"]`);
-      if (edge) {
-        edge.classList.add("active");
-        if (step.kind) edge.classList.add("k-" + step.kind);
+    // lay out rows + accumulate time
+    let y = HEAD + 18, t = 0;
+    const rows = [];
+    for (const s of steps) {
+      const h = s.t === "f" ? ROW_F : ROW_G;
+      const dur = s.t === "f" ? frameMs(s, speed) : s.t === "g" ? gapMs(s, speed) : 0;
+      rows.push({ s, y, h, t0: t, dur });
+      t += dur;
+      y += h;
+    }
+    const H = y + 20;
+    m.rows = rows;
+    m.total = t;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.aria)}">`;
+    // lifelines
+    for (const x of [XA, XB]) svg += `<line class="life" x1="${x}" y1="${HEAD}" x2="${x}" y2="${H - 6}"/>`;
+    // actor headers
+    m.actors.forEach((a, i) => {
+      const x = i === 0 ? XA : XB;
+      svg += `<g class="actor"><rect x="${x - 86}" y="2" width="172" height="${HEAD - 8}" rx="7"/>` +
+        `<text class="an" x="${x}" y="17" text-anchor="middle">${esc(a.label)}</text>` +
+        `<text class="as" x="${x}" y="28" text-anchor="middle">${esc(a.sub)}</text></g>`;
+    });
+
+    rows.forEach((r, i) => {
+      const s = r.s;
+      if (s.t === "f") {
+        const yy = r.y + 22;
+        const from = s.dir > 0 ? XA : XB, to = s.dir > 0 ? XB : XA;
+        const tip = { x: to + (s.dir > 0 ? -1 : 1) * 2, y: yy };
+        const cls = "k-" + (s.kind || (s.dir > 0 ? "req" : "res"));
+        svg += `<g class="step ${cls}" data-step="${i}">` +
+          `<line class="arw" x1="${from}" y1="${yy}" x2="${tip.x}" y2="${yy}"/>` +
+          `<polygon class="head" points="${arrowHead(tip, from, yy, 8, 4)}"/>` +
+          `<text class="lbl" x="${(XA + XB) / 2}" y="${yy - 7}" text-anchor="middle">${esc(s.label)}</text>` +
+          `<text class="meta" x="${(XA + XB) / 2}" y="${yy + 14}" text-anchor="middle">` +
+          `${frameBytes(s, speed)} B · ${fmt(r.dur)}</text>` +
+          `<text class="tick" x="${GUT - 12}" y="${yy + 3}" text-anchor="end">${fmt(r.t0)}</text></g>`;
+      } else if (s.t === "g") {
+        const yy = r.y + 16;
+        svg += `<g class="step k-gap" data-step="${i}">` +
+          `<text class="gap" x="${(XA + XB) / 2}" y="${yy}" text-anchor="middle">` +
+          `⋯ ${esc(s.label)} · ${fmt(r.dur)}</text>` +
+          `<text class="tick" x="${GUT - 12}" y="${yy}" text-anchor="end">${fmt(r.t0)}</text></g>`;
+      } else {
+        const yy = r.y + 16;
+        svg += `<g class="step k-event" data-step="${i}">` +
+          `<text class="evt" x="${(XA + XB) / 2}" y="${yy}" text-anchor="middle">${esc(s.label)}</text>` +
+          `<text class="tick" x="${GUT - 12}" y="${yy}" text-anchor="end">${fmt(r.t0)}</text></g>`;
       }
-    }
-    const cap = document.getElementById(m.cap);
-    if (cap) {
-      cap.textContent = step.cap;
-      cap.className = "sm-cap" + (step.kind ? " k-" + step.kind : "");
-    }
+    });
+    svg += "</svg>";
+    host.innerHTML = svg;
+
+    const tot = document.getElementById(m.totalEl);
+    if (tot) tot.textContent = `${steps.filter((s) => s.t === "f").length} frames · total ${fmt(t)}`;
+    m.i = Math.min(m.i || 0, rows.length - 1);
+    highlight(m);
   }
 
-  // -- machines -------------------------------------------------------------
+  function highlight(m) {
+    const host = document.getElementById(m.el);
+    if (!host || !m.rows) return;
+    host.querySelectorAll(".step").forEach((el) => el.classList.remove("on"));
+    const r = m.rows[m.i];
+    if (!r) return;
+    const el = host.querySelector(`[data-step="${m.i}"]`);
+    if (el) el.classList.add("on");
+    const cap = document.getElementById(m.cap);
+    if (!cap) return;
+    const s = r.s;
+    const who = s.t === "f" ? (s.dir > 0 ? `${m.actors[0].label} → ${m.actors[1].label}` : `${m.actors[1].label} → ${m.actors[0].label}`) : "";
+    cap.textContent = `t = ${fmt(r.t0)}   ${who ? who + "   " : ""}${s.label}` +
+      (r.dur ? `   (${fmt(r.dur)})` : "");
+    cap.className = "sm-cap" + (s.kind ? " k-" + s.kind : "");
+  }
+
   const MACHINES = [
     {
-      el: "sm-modbus",
-      cap: "cap-modbus",
-      viewBox: "0 0 360 210",
-      aria: "Modbus client transaction state machine",
-      nodes: [
-        { id: "disc", cx: 180, cy: 42, w: 130, h: 40, label: "Disconnected" },
-        { id: "idle", cx: 86, cy: 160, w: 122, h: 48, label: "Idle", sub: "connected" },
-        { id: "wait", cx: 292, cy: 160, w: 134, h: 48, label: "Awaiting reply" },
+      el: "sm-modbus", cap: "cap-modbus", sel: "spd-modbus", totalEl: "tot-modbus",
+      aria: "Modbus master/slave message sequence with timing",
+      actors: [{ label: "MASTER", sub: "client · poller" }, { label: "SLAVE", sub: "server · unit 1" }],
+      speeds: [
+        { label: "1200 baud · RTU", bps: 1200, mode: "rtu" },
+        { label: "9600 baud · RTU", bps: 9600, mode: "rtu", def: true },
+        { label: "19200 baud · RTU", bps: 19200, mode: "rtu" },
+        { label: "115200 baud · RTU", bps: 115200, mode: "rtu" },
+        { label: "100 Mbit/s · TCP", bps: 100e6, mode: "tcp" },
       ],
-      edges: [
-        { from: "disc", to: "idle", label: "connect :502", ldx: -34, ldy: -2 },
-        { from: "idle", to: "wait", label: "request ▶", curve: -30, ldy: -6 },
-        { from: "wait", to: "idle", label: "◀ reply", curve: 30, ldy: 15 },
-        { from: "wait", to: "disc", label: "timeout ✕", kind: "error", ldx: 40, ldy: -2 },
-      ],
-      seq: [
-        { node: "idle", edge: "disc>idle", cap: "TCP connect to :502 — ready to poll" },
-        { node: "wait", edge: "idle>wait", cap: "▶ read holding[0..1]  (FC03)" },
-        { node: "idle", edge: "wait>idle", cap: "◀ response: [230, 231]" },
-        { node: "wait", edge: "idle>wait", cap: "▶ write holding[2] = 42  (FC06)" },
-        { node: "idle", edge: "wait>idle", cap: "◀ echo — write confirmed" },
-        { node: "wait", edge: "idle>wait", cap: "▶ read register 65535" },
-        { node: "idle", edge: "wait>idle", cap: "◀ exception 0x83 — illegal data address", kind: "error" },
-        { node: "wait", edge: "idle>wait", cap: "▶ request… device stops responding" },
-        { node: "disc", edge: "wait>disc", cap: "✕ timeout — no reply → disconnected", kind: "error" },
+      steps: [
+        { t: "f", dir: 1, label: "FC03 read holding[0..1]", rtu: 8, tcp: 12 },
+        { t: "g", label: "t3.5 silent interval", chars: 3.5 },
+        { t: "f", dir: -1, label: "response · [230, 231]", rtu: 9, tcp: 13, kind: "res" },
+        { t: "g", label: "t3.5 silent interval", chars: 3.5 },
+        { t: "f", dir: 1, label: "FC06 write holding[2] = 42", rtu: 8, tcp: 12 },
+        { t: "g", label: "t3.5 silent interval", chars: 3.5 },
+        { t: "f", dir: -1, label: "echo · write confirmed", rtu: 8, tcp: 12, kind: "res" },
+        { t: "g", label: "t3.5 silent interval", chars: 3.5 },
+        { t: "f", dir: 1, label: "FC03 read register 65535", rtu: 8, tcp: 12 },
+        { t: "g", label: "t3.5 silent interval", chars: 3.5 },
+        { t: "f", dir: -1, label: "exception 0x83 · illegal address", rtu: 5, tcp: 9, kind: "err" },
       ],
     },
     {
-      el: "sm-goose-pub",
-      cap: "cap-goose-pub",
-      viewBox: "0 0 360 224",
-      aria: "GOOSE publisher retransmission state machine",
-      nodes: [
-        { id: "stable", cx: 180, cy: 46, w: 154, h: 46, label: "Stable", sub: "T0 · slow resend" },
-        { id: "t1", cx: 300, cy: 120, w: 96, h: 44, label: "Burst", sub: "T1 · fast" },
-        { id: "t2", cx: 180, cy: 192, w: 92, h: 40, label: "T2 resend" },
-        { id: "t3", cx: 60, cy: 120, w: 92, h: 40, label: "T3 resend" },
+      el: "sm-goose", cap: "cap-goose", sel: "spd-goose", totalEl: "tot-goose",
+      aria: "GOOSE publisher to subscriber message sequence with timing",
+      actors: [{ label: "PUBLISHER", sub: "relay IED" }, { label: "SUBSCRIBER", sub: "breaker IED" }],
+      speeds: [
+        { label: "10 Mbit/s", bps: 10e6, mode: "eth" },
+        { label: "100 Mbit/s", bps: 100e6, mode: "eth", def: true },
+        { label: "1 Gbit/s", bps: 1000e6, mode: "eth" },
       ],
-      edges: [
-        { node: "stable", label: "heartbeat · sqNum++" },
-        { from: "stable", to: "t1", label: "⚡ event", kind: "event", ldx: 26, ldy: -4 },
-        { from: "t1", to: "t2", label: "resend", ldx: 24, ldy: 10 },
-        { from: "t2", to: "t3", label: "resend", ldx: -24, ldy: 10 },
-        { from: "t3", to: "stable", label: "settle", ldx: -24, ldy: -4 },
-      ],
-      seq: [
-        { node: "stable", edge: "self:stable", cap: "heartbeat — stNum 1, sqNum 8, [false]" },
-        { node: "stable", edge: "self:stable", cap: "heartbeat — stNum 1, sqNum 9, [false]" },
-        { node: "t1", edge: "stable>t1", cap: "⚡ trip! stNum 2, sqNum 0, [true] — sent immediately", kind: "event" },
-        { node: "t2", edge: "t1>t2", cap: "resend fast — sqNum 1 (interval doubling)" },
-        { node: "t3", edge: "t2>t3", cap: "resend — sqNum 2" },
-        { node: "stable", edge: "t3>stable", cap: "settled — back to slow heartbeat (stNum 2)" },
-      ],
-    },
-    {
-      el: "sm-goose-sub",
-      cap: "cap-goose-sub",
-      viewBox: "0 0 380 150",
-      aria: "GOOSE subscriber liveness state machine",
-      nodes: [
-        { id: "waiting", cx: 58, cy: 70, w: 92, h: 44, label: "Waiting" },
-        { id: "live", cx: 190, cy: 70, w: 88, h: 46, label: "Live", sub: "fresh" },
-        { id: "stale", cx: 322, cy: 70, w: 84, h: 44, label: "Stale" },
-      ],
-      edges: [
-        { node: "live", label: "within TAL" },
-        { from: "waiting", to: "live", label: "first frame", ldy: -30 },
-        { from: "live", to: "stale", label: "TAL expired", kind: "warn", ldy: -30 },
-        { from: "stale", to: "live", label: "frame arrives", curve: -44, ldy: 16 },
-      ],
-      seq: [
-        { node: "waiting", cap: "no frame yet — waiting for the publisher" },
-        { node: "live", edge: "waiting>live", cap: "first frame received → Live" },
-        { node: "live", edge: "self:live", cap: "frame within timeAllowedToLive → still Live" },
-        { node: "live", edge: "self:live", cap: "…and again — publisher healthy" },
-        { node: "stale", edge: "live>stale", cap: "no frame within timeAllowedToLive → Stale", kind: "warn" },
-        { node: "live", edge: "stale>live", cap: "a frame arrives → back to Live" },
+      steps: [
+        { t: "f", dir: 1, label: "heartbeat · stNum 1 · sqNum 8", eth: 133, kind: "pub" },
+        { t: "g", label: "T0 heartbeat interval", ms: 1000 },
+        { t: "f", dir: 1, label: "heartbeat · stNum 1 · sqNum 9", eth: 133, kind: "pub" },
+        { t: "e", label: "⚡ trip — the value changes" },
+        { t: "f", dir: 1, label: "stNum 2 · sqNum 0 · [true]", eth: 133, kind: "event" },
+        { t: "g", label: "T1 fast retransmit", ms: 4 },
+        { t: "f", dir: 1, label: "stNum 2 · sqNum 1", eth: 133, kind: "pub" },
+        { t: "g", label: "T2", ms: 8 },
+        { t: "f", dir: 1, label: "stNum 2 · sqNum 2", eth: 133, kind: "pub" },
+        { t: "g", label: "T3", ms: 16 },
+        { t: "f", dir: 1, label: "stNum 2 · sqNum 3", eth: 133, kind: "pub" },
+        { t: "g", label: "back to T0", ms: 1000 },
       ],
     },
   ];
 
   MACHINES.forEach((m) => {
     m.i = 0;
+    m.speedIdx = Math.max(0, m.speeds.findIndex((s) => s.def));
+    const sel = document.getElementById(m.sel);
+    if (sel) {
+      sel.innerHTML = m.speeds.map((s, i) => `<option value="${i}"${i === m.speedIdx ? " selected" : ""}>${esc(s.label)}</option>`).join("");
+      sel.addEventListener("change", () => { m.speedIdx = Number(sel.value); m.i = 0; render(m); });
+    }
     render(m);
-    applyStep(m);
   });
 
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!reduce) {
     setInterval(() => {
       MACHINES.forEach((m) => {
-        m.i = (m.i + 1) % m.seq.length;
-        applyStep(m);
+        if (!m.rows || !m.rows.length) return;
+        m.i = (m.i + 1) % m.rows.length;
+        highlight(m);
       });
-    }, 1800);
+    }, 1400);
   }
 })();
