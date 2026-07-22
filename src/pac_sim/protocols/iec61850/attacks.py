@@ -130,6 +130,9 @@ class GooseAttacker:
             attacker = GooseAttacker.from_frame(sniffed)
             print((attacker.gocb_ref, attacker.appid))  # recovered from the cleartext frame
             ```
+
+        Raises:
+            GooseDecodeError: if ``frame`` is not a decodable GOOSE frame.
         """
         parsed = GooseFrame.decode(frame)
         message = decode_goose_pdu(parsed.apdu)

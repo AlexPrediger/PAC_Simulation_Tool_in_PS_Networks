@@ -455,7 +455,11 @@ class SimulationRuntime:
     def create_goose_device(
         self, name: str, signals: Sequence[Signal], subscribes_to: Sequence[str]
     ) -> str:
-        """Create a GOOSE device with the given signals and subscriptions; return its id."""
+        """Create a GOOSE device with the given signals and subscriptions; return its id.
+
+        Raises:
+            DeviceError: if a device listed in ``subscribes_to`` does not exist.
+        """
         device_id = self._new_id(DeviceKind.GOOSE)
         node = _GooseNode(device_id, name, next(self._appids), list(signals))
         for source_id in subscribes_to:
@@ -530,7 +534,11 @@ class SimulationRuntime:
         mappings: Sequence[GatewayMapping],
         poll_interval_ms: int = 1000,
     ) -> str:
-        """Create a gateway bridging an existing GOOSE and Modbus device; return its id."""
+        """Create a gateway bridging an existing GOOSE and Modbus device; return its id.
+
+        Raises:
+            DeviceError: if ``goose_id`` or ``modbus_id`` does not exist.
+        """
         goose = self._require_goose(goose_id)
         modbus = self._require_modbus(modbus_id)
         device_id = self._new_id(DeviceKind.GATEWAY)
@@ -540,7 +548,11 @@ class SimulationRuntime:
         return device_id
 
     async def delete_device(self, device_id: str) -> None:
-        """Stop the device and remove it from the runtime."""
+        """Stop the device and remove it from the runtime.
+
+        Raises:
+            DeviceError: if no device ``device_id`` exists.
+        """
         node = self._find(device_id)
         await self.stop_device(device_id)
         if isinstance(node, _GooseNode):
@@ -553,7 +565,11 @@ class SimulationRuntime:
 
     # -- lifecycle ---------------------------------------------------------
     async def start_device(self, device_id: str) -> None:
-        """Bring a device online — bind a Modbus socket or begin gateway polling."""
+        """Bring a device online — bind a Modbus socket or begin gateway polling.
+
+        Raises:
+            DeviceError: if no device ``device_id`` exists.
+        """
         node = self._find(device_id)
         if node.status is DeviceStatus.RUNNING:
             return
@@ -565,7 +581,11 @@ class SimulationRuntime:
             self._start_polling(node)
 
     async def stop_device(self, device_id: str) -> None:
-        """Take a device offline (stop its server/polling) without removing it."""
+        """Take a device offline (stop its server/polling) without removing it.
+
+        Raises:
+            DeviceError: if no device ``device_id`` exists.
+        """
         node = self._find(device_id)
         if node.status is DeviceStatus.STOPPED:
             return
@@ -633,13 +653,22 @@ class SimulationRuntime:
 
     # -- GOOSE actions -----------------------------------------------------
     def set_signal(self, device_id: str, name: str, value: bool | int | float) -> None:
-        """Set a GOOSE device's named signal (published on the next step/publish)."""
+        """Set a GOOSE device's named signal (published on the next step/publish).
+
+        Raises:
+            DeviceError: if no GOOSE device ``device_id`` exists, the signal is unknown,
+                or the value's type does not match the signal.
+        """
         node = self._require_goose(device_id)
         stored = node.set_signal(name, value)
         self.events.emit("signal.set", f"{node.name}.{name} = {stored}", device=device_id)
 
     async def publish(self, device_id: str) -> None:
-        """Publish the GOOSE device's current dataset now, routing frames to subscribers."""
+        """Publish the GOOSE device's current dataset now, routing frames to subscribers.
+
+        Raises:
+            DeviceError: if no GOOSE device ``device_id`` exists, or it is not running.
+        """
         node = self._require_goose(device_id)
         if node.status is not DeviceStatus.RUNNING:
             raise DeviceError(f"{node.name} is not running")
@@ -717,6 +746,10 @@ class SimulationRuntime:
         subscribers (and any bridged Modbus image) diverge from the reality of the device they
         trust. ``st_num`` defaults to one past the victim's current state so the forgery lands as a
         fresh event.
+
+        Raises:
+            DeviceError: if no GOOSE device ``device_id`` exists, or an override names an
+                unknown signal.
         """
         victim = self._require_goose(device_id)
         forged = self._forged_values(victim, overrides or {})
@@ -737,6 +770,9 @@ class SimulationRuntime:
         normal (lower) ``stNum``s, so subscribers discard them as stale. A real protection trip is
         silently dropped and the breaker never operates: a denial of protection, the inverse of a
         nuisance trip and far more dangerous (equipment left on a live fault).
+
+        Raises:
+            DeviceError: if no GOOSE device ``device_id`` exists.
         """
         victim = self._require_goose(device_id)
         forged = self._forged_values(victim, {})  # current values — only the stNum is weaponised
@@ -797,7 +833,11 @@ class SimulationRuntime:
                 await self._bridge(gateway, frame, values)
 
     async def pump_gateway(self, device_id: str) -> None:
-        """Run one gateway cycle: scan its Modbus points and publish them as GOOSE."""
+        """Run one gateway cycle: scan its Modbus points and publish them as GOOSE.
+
+        Raises:
+            DeviceError: if no gateway ``device_id`` exists, or it is not running.
+        """
         gateway = self._gateways.get(device_id)
         if gateway is None:
             raise DeviceError(f"no gateway {device_id!r}")
@@ -828,7 +868,12 @@ class SimulationRuntime:
     async def modbus_read(
         self, device_id: str, table: ModbusTable, address: int, count: int
     ) -> list[int]:
-        """Read a range from a Modbus device's table and record the event."""
+        """Read a range from a Modbus device's table and record the event.
+
+        Raises:
+            DeviceError: if no Modbus device ``device_id`` exists.
+            ModbusError: if the requested address range is invalid.
+        """
         node = self._require_modbus(device_id)
         values = await _modbus_get(node.simulator, table, address, count)
         self.events.emit(
@@ -844,7 +889,12 @@ class SimulationRuntime:
     async def modbus_write(
         self, device_id: str, table: ModbusTable, address: int, values: Sequence[int]
     ) -> None:
-        """Write values into a Modbus device's table (a bound gateway reads them next scan)."""
+        """Write values into a Modbus device's table (a bound gateway reads them next scan).
+
+        Raises:
+            DeviceError: if no Modbus device ``device_id`` exists.
+            ModbusError: if the address range is invalid or a value is out of range.
+        """
         node = self._require_modbus(device_id)
         await _modbus_set(node.simulator, table, address, values)
         self.events.emit(

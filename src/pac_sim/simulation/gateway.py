@@ -216,7 +216,13 @@ class ProtocolGateway:
         self._modbus_to_goose.append(_ModbusToGoose(table, address, reference))
 
     async def deliver_goose(self, frame: bytes) -> list[GooseReception]:
-        """Handle an inbound GOOSE frame, applying any GOOSE → Modbus mappings."""
+        """Handle an inbound GOOSE frame, applying any GOOSE → Modbus mappings.
+
+        Raises:
+            GooseDecodeError: if ``frame`` is not a decodable GOOSE frame.
+            ValueError: if a mapped dataset member cannot be represented as a Modbus
+                value (e.g. a structured value).
+        """
         parsed = GooseFrame.decode(frame)
         message = decode_goose_pdu(parsed.apdu)
         receptions: list[GooseReception] = []
@@ -229,7 +235,13 @@ class ProtocolGateway:
         return receptions
 
     async def step(self, *, timestamp: float | None = None) -> list[bytes]:
-        """Apply Modbus → GOOSE mappings, then emit the GOOSE device's frames."""
+        """Apply Modbus → GOOSE mappings, then emit the GOOSE device's frames.
+
+        Raises:
+            ObjectNotFoundError: if a mapping's ``reference`` does not resolve in the IED.
+            TypeError: if a mapping's ``reference`` resolves to something other than a
+                data attribute.
+        """
         for mapping in self._modbus_to_goose:
             attribute = self.goose.ied.resolve(mapping.reference)
             if not isinstance(attribute, DataAttribute):

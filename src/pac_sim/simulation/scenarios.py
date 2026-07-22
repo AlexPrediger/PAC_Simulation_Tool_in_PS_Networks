@@ -213,7 +213,11 @@ SCENARIOS: dict[str, Scenario] = {scenario.id: scenario for scenario in _SCENARI
 
 
 async def load_scenario(runtime: SimulationRuntime, scenario_id: str) -> None:
-    """Clear the runtime and build ``scenario_id``; start it if it autostarts."""
+    """Clear the runtime and build ``scenario_id``; start it if it autostarts.
+
+    Raises:
+        DeviceError: if ``scenario_id`` is not a known preset.
+    """
     scenario = SCENARIOS.get(scenario_id)
     if scenario is None:
         raise DeviceError(f"unknown scenario {scenario_id!r}")

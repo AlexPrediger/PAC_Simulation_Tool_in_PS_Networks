@@ -25,6 +25,9 @@ class DataBlock:
         block.set(2, [10, 20, 30])
         print(block.get(0, 6))  # unwritten addresses read back as 0
         ```
+
+    Raises:
+        ValueError: if ``size`` is out of range, or ``max_value`` is negative.
     """
 
     __slots__ = ("_size", "_max_value", "_values")
@@ -57,6 +60,9 @@ class DataBlock:
             block.set(2, [99])
             print(block.get(0, 4))  # unwritten addresses read back as 0
             ```
+
+        Raises:
+            ModbusError: if the requested ``address``/``count`` range falls outside the block.
         """
         self._check_range(address, count)
         return [self._values.get(address + offset, 0) for offset in range(count)]
@@ -69,19 +75,15 @@ class DataBlock:
         Example:
             ```{python}
             from pac_sim.protocols.legacy.modbus.data_block import DataBlock
-            from pac_sim.protocols.legacy.modbus.exceptions import ModbusError
 
             coils = DataBlock(8, max_value=1)
-            coils.set(0, [1, 0, 1])  # a normal write
+            coils.set(0, [1, 0, 1])
             print(coils.get(0, 3))
-
-            # values are checked up front, so an illegal write leaves the block untouched
-            try:
-                coils.set(3, [2])    # 2 exceeds max_value=1
-            except ModbusError as exc:
-                print(exc)
-            print(coils.get(0, 4))   # unchanged — no partial write
             ```
+
+        Raises:
+            ModbusError: if the address range is out of bounds, or any value exceeds
+                ``max_value``; validated up front, so nothing is written on failure.
         """
         items = list(values)
         self._check_range(address, len(items))

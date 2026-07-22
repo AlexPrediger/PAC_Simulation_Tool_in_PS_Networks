@@ -69,6 +69,9 @@ class ModbusDevice:
         device.input_registers.set(0, [400])
         print(device.read_input_registers(0, 1))
         ```
+
+    Raises:
+        ValueError: if ``unit_id`` is outside the valid Modbus range.
     """
 
     __slots__ = (
@@ -98,41 +101,74 @@ class ModbusDevice:
 
     # -- reads (FC 01-04) --------------------------------------------------
     def read_coils(self, address: int, count: int) -> list[bool]:
-        """Read ``count`` coils from ``address`` as booleans (FC 01)."""
+        """Read ``count`` coils from ``address`` as booleans (FC 01).
+
+        Raises:
+            ModbusError: if ``count`` or the address range is invalid.
+        """
         _check_quantity(count, MAX_READ_BITS)
         return [bool(value) for value in self.coils.get(address, count)]
 
     def read_discrete_inputs(self, address: int, count: int) -> list[bool]:
-        """Read ``count`` discrete inputs from ``address`` as booleans (FC 02)."""
+        """Read ``count`` discrete inputs from ``address`` as booleans (FC 02).
+
+        Raises:
+            ModbusError: if ``count`` or the address range is invalid.
+        """
         _check_quantity(count, MAX_READ_BITS)
         return [bool(value) for value in self.discrete_inputs.get(address, count)]
 
     def read_holding_registers(self, address: int, count: int) -> list[int]:
-        """Read ``count`` holding registers from ``address`` (FC 03)."""
+        """Read ``count`` holding registers from ``address`` (FC 03).
+
+        Raises:
+            ModbusError: if ``count`` or the address range is invalid.
+        """
         _check_quantity(count, MAX_READ_REGISTERS)
         return self.holding_registers.get(address, count)
 
     def read_input_registers(self, address: int, count: int) -> list[int]:
-        """Read ``count`` input registers from ``address`` (FC 04)."""
+        """Read ``count`` input registers from ``address`` (FC 04).
+
+        Raises:
+            ModbusError: if ``count`` or the address range is invalid.
+        """
         _check_quantity(count, MAX_READ_REGISTERS)
         return self.input_registers.get(address, count)
 
     # -- writes (FC 05, 06, 15, 16) ----------------------------------------
     def write_single_coil(self, address: int, value: bool) -> None:
-        """Write a single coil at ``address`` (FC 05)."""
+        """Write a single coil at ``address`` (FC 05).
+
+        Raises:
+            ModbusError: if ``address`` is out of range.
+        """
         self.coils.set(address, [1 if value else 0])
 
     def write_single_register(self, address: int, value: int) -> None:
-        """Write a single holding register at ``address`` (FC 06)."""
+        """Write a single holding register at ``address`` (FC 06).
+
+        Raises:
+            ModbusError: if ``address`` is out of range or ``value`` exceeds the register max.
+        """
         self.holding_registers.set(address, [value])
 
     def write_multiple_coils(self, address: int, values: Sequence[bool]) -> None:
-        """Write consecutive coils starting at ``address`` (FC 15)."""
+        """Write consecutive coils starting at ``address`` (FC 15).
+
+        Raises:
+            ModbusError: if the quantity or address range is invalid.
+        """
         _check_quantity(len(values), MAX_WRITE_BITS)
         self.coils.set(address, [1 if value else 0 for value in values])
 
     def write_multiple_registers(self, address: int, values: Sequence[int]) -> None:
-        """Write consecutive holding registers starting at ``address`` (FC 16)."""
+        """Write consecutive holding registers starting at ``address`` (FC 16).
+
+        Raises:
+            ModbusError: if the quantity or address range is invalid, or a value is
+                out of range.
+        """
         _check_quantity(len(values), MAX_WRITE_REGISTERS)
         self.holding_registers.set(address, values)
 

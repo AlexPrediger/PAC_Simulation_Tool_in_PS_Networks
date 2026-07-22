@@ -140,7 +140,11 @@ class GooseValue:
 
     @classmethod
     def bit_string(cls, value: int, bits: int) -> GooseValue:
-        """A ``BIT_STRING`` of ``bits`` bits (e.g. a quality/``Dbpos`` value)."""
+        """A ``BIT_STRING`` of ``bits`` bits (e.g. a quality/``Dbpos`` value).
+
+        Raises:
+            ValueError: if ``bits`` is negative.
+        """
         if bits < 0:
             raise ValueError(f"bits {bits} must be non-negative")
         return cls(GooseType.BIT_STRING, value, bits=bits)
@@ -355,6 +359,11 @@ def encode_goose_pdu(message: GooseMessage) -> bytes:
         print(isinstance(apdu, bytes))
         print(decode_goose_pdu(apdu).data[0].value)  # round-trips back to the value
         ```
+
+    Raises:
+        ValueError: if a value is malformed for its type (e.g. a negative unsigned).
+        TypeError: if a value's payload does not match its `GooseType` (e.g. a list
+            for a scalar type).
     """
     fields = [
         _tlv(0x80, message.gocb_ref.encode("ascii")),
@@ -390,6 +399,9 @@ def decode_goose_pdu(data: bytes) -> GooseMessage:
         print((message.st_num, message.sq_num))
         print(message.data[0].value)
         ```
+
+    Raises:
+        GooseDecodeError: if the bytes are not a well-formed ``IECGoosePdu``.
     """
     tag, body, _ = _read_tlv(data, 0)
     if tag != _TAG_GOOSE_PDU:
@@ -476,7 +488,11 @@ class GooseFrame:
     vlan_priority: int = 4
 
     def encode(self) -> bytes:
-        """Serialize to the on-the-wire ISO/IEC 8802-3 frame bytes (with any VLAN tag)."""
+        """Serialize to the on-the-wire ISO/IEC 8802-3 frame bytes (with any VLAN tag).
+
+        Raises:
+            ValueError: if the source or destination MAC is not exactly 6 bytes.
+        """
         if len(self.destination) != 6 or len(self.source) != 6:
             raise ValueError("MAC addresses must be exactly 6 bytes")
         header = bytearray(self.destination + self.source)
@@ -491,7 +507,12 @@ class GooseFrame:
 
     @classmethod
     def decode(cls, frame: bytes) -> GooseFrame:
-        """Parse raw frame bytes into a `GooseFrame` (MACs, optional VLAN, APPID, APDU)."""
+        """Parse raw frame bytes into a `GooseFrame` (MACs, optional VLAN, APPID, APDU).
+
+        Raises:
+            GooseDecodeError: if the bytes are too short or not a GOOSE frame (wrong
+                EtherType, or a length field inconsistent with the frame size).
+        """
         if len(frame) < 26:
             raise GooseDecodeError(f"frame too short ({len(frame)} bytes) for GOOSE")
         destination = frame[0:6]
@@ -609,7 +630,11 @@ class GoosePublisher:
         return self.frame().encode()
 
     def resend(self) -> bytes:
-        """Retransmit the current values, incrementing ``sqNum``."""
+        """Retransmit the current values, incrementing ``sqNum``.
+
+        Raises:
+            RuntimeError: if nothing has been published yet.
+        """
         if self.st_num == 0:
             raise RuntimeError("nothing has been published yet")
         self.sq_num += 1

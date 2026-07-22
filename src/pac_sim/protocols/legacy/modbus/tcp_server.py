@@ -61,15 +61,6 @@ def build_sim_device(device: ModbusDevice) -> SimDevice:
         print(sim.id)                   # the unit id is preserved
         ```
 
-        Every table must have at least one address, or the call is rejected:
-
-        ```{python}
-        try:
-            build_sim_device(ModbusDevice(coil_count=0))
-        except ValueError as exc:
-            print(exc)
-        ```
-
     Raises:
         ValueError: if any data table is empty; pymodbus requires every table to
             have at least one address.
@@ -153,7 +144,11 @@ class ModbusTcpSimulator:
         self._server: ModbusTcpServer | None = None
 
     async def start(self) -> None:
-        """Start serving in the background; returns once the socket is listening."""
+        """Start serving in the background; returns once the socket is listening.
+
+        Raises:
+            RuntimeError: if the simulator is already running.
+        """
         if self._server is not None:
             raise RuntimeError("simulator is already running")
         server = ModbusTcpServer(
