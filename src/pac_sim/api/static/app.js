@@ -373,7 +373,11 @@ function renderSequence(scrollToBottom) {
   if (!devices.length) { box.innerHTML = '<div class="empty">No devices yet — create some to see their message exchanges.</div>'; return; }
   const GUT = 96, COL = 150, ROW = 34, PAD = 16;
   const idx = {}; devices.forEach((p, i) => (idx[p.id] = i));
-  const evs = timeline.filter((e) => SEQ_TYPES.has(e.type)).slice(-80);
+  // Skip events that only reference devices which no longer exist (e.g. one
+  // deleted mid-session), so they don't linger as stray rows under the columns.
+  const refs = (e) => [e.detail.device, e.detail.source, e.detail.target].filter((v) => v != null);
+  const live = (e) => { const r = refs(e); return !r.length || r.some((id) => idx[id] != null); };
+  const evs = timeline.filter((e) => SEQ_TYPES.has(e.type) && live(e)).slice(-80);
   const width = GUT + devices.length * COL;
   const height = Math.max(ROW, evs.length * ROW) + PAD;
 

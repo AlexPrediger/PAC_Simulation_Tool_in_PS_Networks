@@ -637,12 +637,14 @@ class SimulationRuntime:
 
     async def reset(self) -> None:
         """Remove every device (gateways first, then GOOSE, then Modbus)."""
-        # A checkpoint so live clients (and a reloading one replaying history)
-        # clear their timeline/log here.
-        self.events.emit("reset", "Cleared all devices")
         for device_id in [*self._gateways, *self._goose, *self._modbus]:
             with contextlib.suppress(DeviceError):
                 await self.delete_device(device_id)
+        # Checkpoint *after* the teardown, so live clients (and a reloading one
+        # replaying history) clear their timeline/log here and discard the
+        # stop/delete events above — emitting it first left the removed devices
+        # on screen in the sequence view.
+        self.events.emit("reset", "Cleared all devices")
 
     async def shutdown(self) -> None:
         """Stop every device and wake live event subscribers so streams can end."""
