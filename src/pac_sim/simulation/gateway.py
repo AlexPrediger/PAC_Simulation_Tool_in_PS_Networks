@@ -26,34 +26,51 @@ Example:
     pymodbus's live datastore once
     `ModbusTcpSimulator.start` is called:
 
-    ```pycon
-    >>> import asyncio
-    >>> from pac_sim.protocols.legacy.modbus import ModbusDevice, ModbusTcpSimulator
-    >>> from pac_sim.protocols.iec61850 import (
-    ...     IED, BasicType, DataAttribute, DataObject, DataSet,
-    ...     FunctionalConstraint, GooseDevice, LogicalDevice, LogicalNode,
-    ... )
-    >>> # a relay IED that publishes one boolean "trip"
-    >>> ied = IED("Relay")
-    >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
-    >>> trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
-    >>> _ = ln.add(DataObject("Trip")).add(trip)
-    >>> dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
-    >>> relay = GooseDevice(ied)
-    >>> pub = relay.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
-    >>> # a gateway copying dataset member 0 into discrete input 0
-    >>> sim = ModbusTcpSimulator(ModbusDevice(unit_id=1))
-    >>> gateway = ProtocolGateway(sim, relay)
-    >>> gateway.map_goose_to_modbus(
-    ...     pub.appid, pub.gocb_ref, 0, ModbusTable.DISCRETE_INPUTS, 0
-    ... )
-    >>> # the relay trips and publishes; the gateway bridges the frame
-    >>> trip.value = True
-    >>> frame = relay.step(timestamp=0.0)[0]
-    >>> _ = asyncio.run(gateway.deliver_goose(frame))
-    >>> asyncio.run(sim.get_discrete_inputs(0, 1))
-    [1]
+    ```{python}
+    #| echo: false
+    # The docs render inside Jupyter's event loop; make asyncio.run() reentrant
+    # there so the example below reads exactly like ordinary application code.
+    import asyncio
 
+    import nest_asyncio2
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        nest_asyncio2.apply()
+    ```
+
+    ```{python}
+    import asyncio
+
+    from pac_sim.protocols.iec61850 import (
+        IED, BasicType, DataAttribute, DataObject, DataSet,
+        FunctionalConstraint, GooseDevice, LogicalDevice, LogicalNode,
+    )
+    from pac_sim.protocols.legacy.modbus import ModbusDevice, ModbusTcpSimulator
+    from pac_sim.simulation.gateway import ModbusTable, ProtocolGateway
+
+    # a relay IED that publishes one boolean "trip"
+    ied = IED("Relay")
+    ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+    trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+    _ = ln.add(DataObject("Trip")).add(trip)
+    dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+    relay = GooseDevice(ied)
+    pub = relay.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
+    # a gateway copying dataset member 0 into discrete input 0
+    sim = ModbusTcpSimulator(ModbusDevice(unit_id=1))
+    gateway = ProtocolGateway(sim, relay)
+    gateway.map_goose_to_modbus(
+        pub.appid, pub.gocb_ref, 0, ModbusTable.DISCRETE_INPUTS, 0
+    )
+    # the relay trips and publishes; the gateway bridges the frame
+    trip.value = True
+    frame = relay.step(timestamp=0.0)[0]
+    _ = asyncio.run(gateway.deliver_goose(frame))
+    print(asyncio.run(sim.get_discrete_inputs(0, 1)))
     ```
 """
 
@@ -119,7 +136,51 @@ def _goose_value_to_int(value: GooseValue) -> int:
 
 
 class ProtocolGateway:
-    """Bridge a Modbus device and a GOOSE device by copying values between them."""
+    """Bridge a Modbus device and a GOOSE device by copying values between them.
+
+    Example:
+        ```{python}
+        #| echo: false
+        # The docs render inside Jupyter's event loop; make asyncio.run() reentrant
+        # there so the example below reads exactly like ordinary application code.
+        import asyncio
+
+        import nest_asyncio2
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            nest_asyncio2.apply()
+        ```
+
+        ```{python}
+        import asyncio
+
+        from pac_sim.protocols.iec61850 import (
+            IED, BasicType, DataAttribute, DataObject, DataSet,
+            FunctionalConstraint, GooseDevice, LogicalDevice, LogicalNode,
+        )
+        from pac_sim.protocols.legacy.modbus import ModbusDevice, ModbusTcpSimulator
+        from pac_sim.simulation.gateway import ModbusTable, ProtocolGateway
+
+        ied = IED("Relay")
+        ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+        trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        _ = ln.add(DataObject("Trip")).add(trip)
+        relay = GooseDevice(ied)
+        pub = relay.add_control_block(
+            "Relay/LLN0$GO$gcb", DataSet("DS", ["LD0/GGIO1.Trip.stVal"]), "Relay/LLN0$DS", "GID"
+        )
+        gateway = ProtocolGateway(ModbusTcpSimulator(ModbusDevice(unit_id=1)), relay)
+        gateway.map_goose_to_modbus(pub.appid, pub.gocb_ref, 0, ModbusTable.DISCRETE_INPUTS, 0)
+
+        trip.value = True
+        _ = asyncio.run(gateway.deliver_goose(relay.step(timestamp=0.0)[0]))
+        print(asyncio.run(gateway.modbus.get_discrete_inputs(0, 1)))  # [1] — GOOSE trip bridged
+        ```
+    """
 
     def __init__(self, modbus: ModbusTcpSimulator, goose: GooseDevice) -> None:
         self.modbus = modbus

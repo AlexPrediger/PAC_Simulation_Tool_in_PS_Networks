@@ -82,8 +82,9 @@ print(device.read_holding_registers(0, 2))   # [230, 231]
 
 Generated from the source docstrings with [Quarto](https://quarto.org/) and
 [quartodoc](https://machow.github.io/quartodoc/), rebuilt on every push to
-`main`. Every class and function carries a runnable example — executed as
-doctests in CI, so they stay correct.
+`main`. Key classes and functions carry a runnable example — executed when the
+docs are built (so the shown output is real) and mirrored by the test suite, so
+they stay correct.
 
 ## Development
 

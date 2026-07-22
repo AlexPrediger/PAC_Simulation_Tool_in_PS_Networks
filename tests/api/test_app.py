@@ -68,6 +68,41 @@ def test_create_start_publish_delivers_between_devices(client: TestClient) -> No
     assert "goose.delivered" in types
 
 
+def test_spoof_endpoint_forges_goose_without_setting_the_signal(client: TestClient) -> None:
+    relay = _make_goose(client, "RELAY", signals=[{"name": "trip", "kind": "bool", "value": False}])
+    breaker = _make_goose(client, "BREAKER", subscribes_to=[relay])
+    assert client.post(f"/api/devices/{relay}/start").status_code == 200
+    assert client.post(f"/api/devices/{breaker}/start").status_code == 200
+    assert client.post(f"/api/devices/goose/{relay}/publish").status_code == 200
+
+    response = client.post(f"/api/devices/goose/{relay}/spoof", json={"overrides": {"trip": True}})
+    assert response.status_code == 200, response.text
+
+    devices = {d["id"]: d for d in client.get("/api/devices").json()}
+    assert devices[breaker]["last_received"] == {"RELAY": [True]}  # forgery delivered
+    assert devices[relay]["signals"][0]["value"] is False  # real signal untouched
+    assert "attack.injected" in [e["type"] for e in client.get("/api/events").json()]
+
+
+def test_poison_endpoint_locks_out_a_genuine_trip(client: TestClient) -> None:
+    relay = _make_goose(client, "RELAY", signals=[{"name": "trip", "kind": "bool", "value": False}])
+    breaker = _make_goose(client, "BREAKER", subscribes_to=[relay])
+    assert client.post(f"/api/devices/{relay}/start").status_code == 200
+    assert client.post(f"/api/devices/{breaker}/start").status_code == 200
+    assert client.post(f"/api/devices/goose/{relay}/publish").status_code == 200
+
+    assert client.post(f"/api/devices/goose/{relay}/poison", json={}).status_code == 200
+    # A real trip afterwards carries a lower stNum and is discarded as stale.
+    client.post(f"/api/devices/goose/{relay}/signal", json={"name": "trip", "value": True})
+    client.post(f"/api/devices/goose/{relay}/publish")
+
+    devices = {d["id"]: d for d in client.get("/api/devices").json()}
+    assert devices[breaker]["last_received"] == {"RELAY": [False]}  # genuine trip never arrived
+    types = [e["type"] for e in client.get("/api/events").json()]
+    assert "attack.injected" in types
+    assert "goose.stale" in types
+
+
 def test_set_signal_type_mismatch_returns_400(client: TestClient) -> None:
     relay = _make_goose(client, "RELAY", signals=[{"name": "trip", "kind": "bool", "value": False}])
     response = client.post(f"/api/devices/goose/{relay}/signal", json={"name": "trip", "value": 5})

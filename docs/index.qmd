@@ -4,9 +4,9 @@ subtitle: "Communication in power supply networks — legacy protocols and IEC 6
 ---
 
 **pac-sim** is a simulation and demonstration tool for communication in power
-supply networks: emulation of legacy serial protocols (Modbus, IEC 60870-5-10x)
-alongside Ethernet-based IEC 61850 (GOOSE) communication, plus a gateway that
-bridges the two — the substation data-concentrator role.
+supply networks: emulation of the legacy Modbus protocol alongside
+Ethernet-based IEC 61850 (GOOSE) communication, plus a gateway that bridges the
+two — the substation data-concentrator role.
 
 Each protocol is modelled in two layers: a pure, transport-agnostic **data
 model** (usable in tests and offline simulation) and a **transport** that puts
@@ -22,20 +22,22 @@ it on the wire.
 | Gateway | `pac_sim.simulation.gateway` | Modbus ↔ GOOSE value bridge |
 | Runtime | `pac_sim.simulation.runtime` | UI-facing device registry and event bus |
 
-See the [API Reference](reference/index.qmd) for the full surface. Every class
-and function there carries a runnable example (they are executed as doctests in
-CI, so they stay correct).
+See the [API Reference](reference/index.qmd) for the full surface. Its key
+classes and functions carry a runnable example — executed when the docs are
+built, so the output you see is real, and mirrored by the test suite so they
+stay correct.
 
 ## Building these docs
 
 ```bash
-uv sync                 # installs quartodoc (a dev dependency)
+uv sync                     # installs quartodoc + jupyter (dev dependencies)
 cd docs
-uv run quartodoc build  # generate reference/*.qmd from the docstrings
-quarto preview          # live-reloading local site (needs the Quarto CLI)
+uv run quartodoc build      # generate reference/*.qmd from the docstrings
+uv run quarto preview       # live-reloading local site (needs the Quarto CLI)
 ```
 
-`quarto render` writes the static site to `docs/_site/`.
+`uv run quarto render` writes the static site to `docs/_site/`. Use `uv run` so
+Quarto executes the examples' `{python}` cells against the installed package.
 
 Cross-references are automatic: any inline-code span in a docstring that names a
 documented symbol — `` `ProtocolGateway` ``, `` `GooseDevice.step` `` — is turned

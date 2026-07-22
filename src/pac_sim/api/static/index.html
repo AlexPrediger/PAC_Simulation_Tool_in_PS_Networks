@@ -22,6 +22,138 @@
           </div>
           <div class="hint" id="scenario-desc"></div>
         </div>
+
+        <details id="mb-explainer" class="explainer" open>
+          <summary>How the Modbus protocol works</summary>
+          <div class="ex-body">
+            <p class="ex-lead">
+              Modbus is <b>request/response</b>: a <b>client</b> (master) polls one
+              or more <b>servers</b> (slaves). Below is a real exchange between two
+              devices — each frame timed for the bus speed you pick:
+            </p>
+            <div class="sm-row modbus">
+              <div class="sm-fig">
+                <div class="seq-ctl">
+                  <label for="spd-modbus">Bus speed</label>
+                  <select id="spd-modbus"></select>
+                  <span class="seq-total" id="tot-modbus"></span>
+                </div>
+                <div class="sm" id="sm-modbus"></div>
+                <div class="sm-cap" id="cap-modbus">—</div>
+              </div>
+              <div class="sm-desc">
+                <p>Read it top to bottom: time runs down the left edge, and every arrow
+                  is one frame on the wire. The <b>master</b> asks, the <b>slave</b>
+                  answers — the slave never starts an exchange.</p>
+                <ul class="sm-states">
+                  <li><b>Request →</b> function code + address + quantity.</li>
+                  <li><b>← Response</b> the data, an echo of a write, or an
+                    <b>exception</b> (function code <code>+ 0x80</code>).</li>
+                  <li><b>t3.5 silence</b> — 3.5 character times of idle line mark the end
+                    of a frame on a serial bus (fixed 1.75 ms above 19200 baud).</li>
+                </ul>
+                <p>Timings come from the speed you pick and the real frame sizes: RTU
+                  sends <b>11 bits per byte</b> (start + 8 data + parity/stop), so one
+                  byte costs <code>11 / baud</code>. Switch to <b>100 Mbit/s · TCP</b>
+                  and the CRC and silent intervals give way to an MBAP header — the same
+                  exchange drops from tens of milliseconds to microseconds.</p>
+              </div>
+            </div>
+            <p class="ex-note">
+              Nothing is sent unsolicited, so a value only reaches the client when it
+              <b>polls</b> — which is why the gateway scans Modbus on an interval.
+            </p>
+
+            <details class="sess-ref">
+              <summary>Data tables &amp; function codes</summary>
+              <table class="ex-tbl">
+                <thead>
+                  <tr><th>Table</th><th>Width</th><th>Client access</th><th>Read</th><th>Write</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Coils</td><td>1-bit</td><td class="rw">read / write</td><td>FC01</td><td>FC05 · FC15</td></tr>
+                  <tr><td>Discrete inputs</td><td>1-bit</td><td class="ro">read-only</td><td>FC02</td><td>—</td></tr>
+                  <tr><td>Holding registers</td><td>16-bit</td><td class="rw">read / write</td><td>FC03</td><td>FC06 · FC16</td></tr>
+                  <tr><td>Input registers</td><td>16-bit</td><td class="ro">read-only</td><td>FC04</td><td>—</td></tr>
+                </tbody>
+              </table>
+              <p class="ex-note">
+                The read-only tables model physical inputs — the device drives them,
+                the client can only read. Each table addresses <code>0…65535</code>.
+              </p>
+            </details>
+          </div>
+        </details>
+
+        <details id="goose-explainer" class="explainer" open>
+          <summary>How IEC 61850 GOOSE works</summary>
+          <div class="ex-body">
+            <p class="ex-lead">
+              GOOSE (IEC 61850-8-1) is <b>publish/subscribe</b> multicast over raw
+              layer-2 Ethernet for the most time-critical signals — trips and
+              interlocks. Below is a real exchange between two IEDs, timed the same way:
+            </p>
+            <div class="sm-row goose">
+              <div class="sm-fig">
+                <div class="seq-ctl">
+                  <label for="spd-goose">Link speed</label>
+                  <select id="spd-goose"></select>
+                  <span class="seq-total" id="tot-goose"></span>
+                </div>
+                <div class="sm" id="sm-goose"></div>
+                <div class="sm-cap" id="cap-goose">—</div>
+              </div>
+              <div class="sm-desc">
+                <p>Same top-to-bottom reading — but notice every arrow points the
+                  <b>same way</b>. The publisher multicasts and nobody replies: there is
+                  no request and no acknowledgement.</p>
+                <ul class="sm-states">
+                  <li><b>Heartbeat</b> — the same values re-sent every <code>T0</code>
+                    (~1 s) so subscribers know the link is alive; <code>sqNum</code>
+                    increments while <code>stNum</code> holds.</li>
+                  <li><b>⚡ Event</b> — on a change <code>stNum</code>++ and
+                    <code>sqNum</code> = 0, sent immediately.</li>
+                  <li><b>T1 → T2 → T3</b> — a burst of retransmissions, each gap growing
+                    back toward the heartbeat.</li>
+                </ul>
+                <p>Wire time is negligible — a ~133-byte frame is about <b>10 µs</b> at
+                  100 Mbit/s. What matters is the retransmission profile: the first
+                  repeat lands within <b>4 ms</b>, which is how GOOSE meets the
+                  protection deadline with no acknowledgement. If a frame fails to arrive
+                  within <code>timeAllowedToLive</code>, the subscriber marks the
+                  publisher <b>stale</b> — supervision comes for free.</p>
+              </div>
+            </div>
+
+            <p class="ex-note">
+              GOOSE is peer-to-peer between IEDs; to reach a SCADA master the
+              <b>gateway</b> subscribes to the stream and copies its values into Modbus.
+            </p>
+
+            <details class="sess-ref">
+              <summary>Information model &amp; addressing</summary>
+              <p class="sess-note">
+                A value is addressed by object reference
+                <code>LDName/LNName.DoName.DaName</code> — e.g.
+                <code>RelayLD/LLN0.Trip.stVal</code>. A <b>dataset</b> groups the
+                references published together in one GOOSE stream.
+              </p>
+              <table class="ex-tbl">
+                <thead>
+                  <tr><th>Level</th><th>Example</th><th>Is</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>IED / server</td><td>Relay</td><td class="mut">a physical device</td></tr>
+                  <tr><td>Logical device</td><td>RelayLD</td><td class="mut">groups logical nodes</td></tr>
+                  <tr><td>Logical node</td><td>LLN0 · XCBR1</td><td class="mut">a function</td></tr>
+                  <tr><td>Data object</td><td>Trip · Pos</td><td class="mut">a signal</td></tr>
+                  <tr><td>Data attribute</td><td>stVal · q · t</td><td class="mut">the leaf value</td></tr>
+                </tbody>
+              </table>
+            </details>
+          </div>
+        </details>
+
         <details>
           <summary>Create devices</summary>
           <div style="display:grid; grid-template-columns: repeat(auto-fill,minmax(260px,1fr)); gap:12px; margin-top:12px;">
@@ -70,5 +202,6 @@
       </div>
     </main>
     <script src="/static/app.js"></script>
+    <script src="/static/explainers.js"></script>
   </body>
 </html>

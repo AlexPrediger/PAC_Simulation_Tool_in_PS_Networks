@@ -97,8 +97,8 @@ running everything. They live in [tests/bvt/](tests/bvt/), are tagged with the
 - Add runtime deps with `uv add <pkg>`; dev/tooling deps with `uv add --dev <pkg>`.
   Never edit `dependencies` in `pyproject.toml` by hand — let uv update the lock.
 - Keep new domain code in the right subpackage:
-  - `protocols/legacy/` — legacy serial protocols (IEC 60870-5-10x, Modbus, …)
-  - `protocols/iec61850/` — MMS, GOOSE, Sampled Values
+  - `protocols/legacy/` — legacy serial protocols (Modbus)
+  - `protocols/iec61850/` — GOOSE and the IEC 61850 information model
   - `network/` — topology and Ethernet transport emulation
   - `simulation/` — scenario orchestration and time stepping
   - `cli.py` — command-line surface

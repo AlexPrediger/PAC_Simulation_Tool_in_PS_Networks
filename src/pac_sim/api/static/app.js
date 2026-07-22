@@ -147,7 +147,11 @@ function gooseBody(d) {
     ${sigs}
     <div class="meta">subscribes: ${escapeHtml(subs)}</div>
     <div class="meta">received:<br/>${recv}</div>
-    <div class="row"><button class="primary" onclick="act('${d.id}','goose/PUBLISH')">Publish</button></div>`;
+    <div class="row">
+      <button class="primary" onclick="act('${d.id}','goose/PUBLISH')">Publish</button>
+      <button class="danger" title="Inject a FORGED GOOSE frame carrying the values in the fields above, WITHOUT changing this device's real signals — an impersonation (spoofing) attack." onclick="spoofGoose('${d.id}')">Spoof ⚠</button>
+      <button class="danger" title="Inject one forged frame with a maxed-out stNum. Subscribers advance their stNum high-water mark to the ceiling and then discard this device's genuine frames as stale — a protection lockout (Poisoned GOOSE DoS)." onclick="poisonGoose('${d.id}')">Poison ⚠</button>
+    </div>`;
 }
 
 function modbusBody(d) {
@@ -206,6 +210,30 @@ async function setSignal(id, name) {
     if (!Number.isFinite(value)) { alert(`${name}: enter a ${kind}`); return; }
   }
   return guard(() => api("POST", `/api/devices/goose/${id}/signal`, { name, value }));
+}
+
+// Attack: forge a GOOSE frame impersonating this device, using the values currently in the
+// card's signal fields as the payload — WITHOUT calling Set, so the device's real signals are
+// left untouched. That gap (real device says false, subscribers get true) is the whole point.
+async function spoofGoose(id) {
+  const d = devices.find((x) => x.id === id);
+  if (!d) return;
+  const overrides = {};
+  for (const s of d.signals || []) {
+    const raw = $(`sig-${id}-${s.name}`).value;
+    if (s.kind === "bool") { overrides[s.name] = raw === "true"; continue; }
+    const v = s.kind === "int" ? Math.trunc(Number(raw)) : Number(raw);
+    if (!Number.isFinite(v)) { alert(`${s.name}: enter a ${s.kind}`); return; }
+    overrides[s.name] = v;
+  }
+  return guard(() => api("POST", `/api/devices/goose/${id}/spoof`, { overrides }));
+}
+
+// Attack: inject one forged frame with a maxed-out stNum. It carries the current (benign) values,
+// so nothing visibly changes — but subscribers advance their stNum high-water mark to the ceiling
+// and then drop this device's genuine frames as stale (Poisoned GOOSE / protection lockout).
+async function poisonGoose(id) {
+  return guard(() => api("POST", `/api/devices/goose/${id}/poison`, {}));
 }
 
 async function mbWrite(id) {
@@ -275,9 +303,9 @@ async function clearAll() {
 
 /* ---- Live sequence diagram + device internal state ---------------------- */
 const SEQ_TYPES = new Set([
-  "goose.published", "goose.delivered", "gateway.rx", "gateway.bridge",
+  "goose.published", "goose.delivered", "goose.stale", "gateway.rx", "gateway.bridge",
   "gateway.scan", "gateway.pump", "modbus.read", "modbus.write", "signal.set",
-  "device.started", "device.stopped", "error",
+  "device.started", "device.stopped", "error", "attack.injected",
 ]);
 // Colours carry the *mark* (arrow / dot); every step also has a text label, so
 // identity is never colour-alone.
@@ -288,13 +316,16 @@ const SEQ_COLOR = {
   "modbus.read": "var(--ok)", "modbus.write": "var(--ok)",
   "signal.set": "var(--muted)", "device.started": "var(--ok)",
   "device.stopped": "var(--off)", "error": "var(--err)",
+  "attack.injected": "var(--err)", "goose.stale": "var(--warn)",
 };
 
 function seqLabel(e) {
   const d = e.detail || {};
   switch (e.type) {
+    case "attack.injected": return `⚠ SPOOF st${d.st_num} ${JSON.stringify(d.values)}`;
     case "goose.published": return `publish st${d.st_num} sq${d.sq_num}`;
     case "goose.delivered": return `${JSON.stringify(d.values)}${d.state_changed ? " ⚡" : ""}`;
+    case "goose.stale": return `✖ IGNORED st${d.st_num} ≤ ${d.watermark}`;
     case "gateway.rx": return `GOOSE ${JSON.stringify(d.values)}`;
     case "gateway.bridge": return "write →MB";
     case "gateway.scan": return "read Modbus";

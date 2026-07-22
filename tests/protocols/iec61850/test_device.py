@@ -111,3 +111,15 @@ def test_deliver_ignores_unsubscribed_frame() -> None:
 def test_device_with_no_control_blocks_emits_nothing() -> None:
     device = GooseDevice("IDLE")
     assert device.step(timestamp=1.0) == []
+
+
+def test_max_st_num_tracks_the_highest_published_state() -> None:
+    device = GooseDevice("IDLE")
+    assert device.max_st_num == 0  # nothing published yet
+
+    publisher, flag = _device_with_flag()
+    _ = publisher.step(timestamp=1.0)  # first publish → stNum 1
+    assert publisher.max_st_num == 1
+    flag.value = True
+    _ = publisher.step(timestamp=2.0)  # state change → stNum 2
+    assert publisher.max_st_num == 2

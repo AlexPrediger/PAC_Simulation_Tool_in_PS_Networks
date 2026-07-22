@@ -17,27 +17,27 @@ Handing the frames to an actual layer-2 transport is left to the network layer.
 Example:
     Publish a value change and decode it on the subscriber side:
 
-    ```pycon
-    >>> publisher = GoosePublisher("cbRef", "dsRef", "GID")
-    >>> frame = publisher.publish([GooseValue.boolean(True)], timestamp=0.0)
-    >>> reception = GooseSubscriber().receive(frame)
-    >>> reception.message.data[0].value
-    True
-    >>> (reception.message.st_num, reception.message.sq_num)
-    (1, 0)
+    ```{python}
+    from pac_sim.protocols.iec61850.goose import (
+        GooseMessage, GoosePublisher, GooseSubscriber, GooseValue,
+        decode_goose_pdu, encode_goose_pdu,
+    )
 
+    publisher = GoosePublisher("cbRef", "dsRef", "GID")
+    frame = publisher.publish([GooseValue.boolean(True)], timestamp=0.0)
+    reception = GooseSubscriber().receive(frame)
+    print(reception.message.data[0].value)
+    print((reception.message.st_num, reception.message.sq_num))
     ```
 
     The APDU codec round-trips on its own:
 
-    ```pycon
-    >>> message = GooseMessage(
-    ...     "cbRef", "dsRef", "GID", conf_rev=1, st_num=1, sq_num=0,
-    ...     timestamp=0.0, data=[GooseValue.integer(5)],
-    ... )
-    >>> decode_goose_pdu(encode_goose_pdu(message)).data[0].value
-    5
-
+    ```{python}
+    message = GooseMessage(
+        "cbRef", "dsRef", "GID", conf_rev=1, st_num=1, sq_num=0,
+        timestamp=0.0, data=[GooseValue.integer(5)],
+    )
+    print(decode_goose_pdu(encode_goose_pdu(message)).data[0].value)
     ```
 """
 
@@ -98,6 +98,15 @@ class GooseValue:
 
     ``bits`` is only meaningful for ``GooseType.BIT_STRING`` (the number of significant bits). Use
     the classmethod constructors for clarity.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import GooseValue
+
+        values = [GooseValue.boolean(True), GooseValue.integer(-3), GooseValue.float32(1.5)]
+        print([v.value for v in values])
+        print(GooseValue.bit_string(0b10, bits=2).bits)  # bits matter only for BIT_STRING
+        ```
     """
 
     type: GooseType
@@ -106,36 +115,44 @@ class GooseValue:
 
     @classmethod
     def boolean(cls, value: bool) -> GooseValue:
+        """A ``BOOLEAN`` dataset member."""
         return cls(GooseType.BOOLEAN, value)
 
     @classmethod
     def integer(cls, value: int) -> GooseValue:
+        """A signed ``INTEGER`` dataset member."""
         return cls(GooseType.INTEGER, value)
 
     @classmethod
     def unsigned(cls, value: int) -> GooseValue:
+        """An ``UNSIGNED`` (non-negative integer) dataset member."""
         return cls(GooseType.UNSIGNED, value)
 
     @classmethod
     def float32(cls, value: float) -> GooseValue:
+        """A 32-bit ``FLOAT`` dataset member."""
         return cls(GooseType.FLOAT, value)
 
     @classmethod
     def visible_string(cls, value: str) -> GooseValue:
+        """A ``VISIBLE_STRING`` dataset member."""
         return cls(GooseType.VISIBLE_STRING, value)
 
     @classmethod
     def bit_string(cls, value: int, bits: int) -> GooseValue:
+        """A ``BIT_STRING`` of ``bits`` bits (e.g. a quality/``Dbpos`` value)."""
         if bits < 0:
             raise ValueError(f"bits {bits} must be non-negative")
         return cls(GooseType.BIT_STRING, value, bits=bits)
 
     @classmethod
     def utc_time(cls, value: float) -> GooseValue:
+        """A ``UTC_TIME`` dataset member (seconds since the Unix epoch)."""
         return cls(GooseType.UTC_TIME, value)
 
     @classmethod
     def structure(cls, members: Sequence[GooseValue]) -> GooseValue:
+        """A ``STRUCTURE`` grouping nested dataset members."""
         return cls(GooseType.STRUCTURE, list(members))
 
 
@@ -288,7 +305,20 @@ def _decode_values(content: bytes) -> list[GooseValue]:
 # -- GOOSE APDU -------------------------------------------------------------
 @dataclass
 class GooseMessage:
-    """A decoded GOOSE APDU (``IECGoosePdu``)."""
+    """A decoded GOOSE APDU (``IECGoosePdu``).
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import GooseMessage, GooseValue
+
+        msg = GooseMessage(
+            "cbRef", "dsRef", "GID", conf_rev=1, st_num=3, sq_num=0,
+            timestamp=0.0, data=[GooseValue.boolean(True), GooseValue.integer(5)],
+        )
+        print(msg.num_dataset_entries)
+        print([v.value for v in msg.data])
+        ```
+    """
 
     gocb_ref: str
     dataset_ref: str
@@ -304,11 +334,28 @@ class GooseMessage:
 
     @property
     def num_dataset_entries(self) -> int:
+        """The ``numDatSetEntries`` field: the number of ``allData`` members."""
         return len(self.data)
 
 
 def encode_goose_pdu(message: GooseMessage) -> bytes:
-    """Encode a `GooseMessage` into a BER ``IECGoosePdu``."""
+    """Encode a `GooseMessage` into a BER ``IECGoosePdu``.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import (
+            GooseMessage, GooseValue, decode_goose_pdu, encode_goose_pdu,
+        )
+
+        msg = GooseMessage(
+            "cbRef", "dsRef", "GID", conf_rev=1, st_num=1, sq_num=0,
+            timestamp=0.0, data=[GooseValue.boolean(True)],
+        )
+        apdu = encode_goose_pdu(msg)
+        print(isinstance(apdu, bytes))
+        print(decode_goose_pdu(apdu).data[0].value)  # round-trips back to the value
+        ```
+    """
     fields = [
         _tlv(0x80, message.gocb_ref.encode("ascii")),
         _tlv(0x81, _encode_unsigned(message.time_allowed_to_live)),
@@ -327,7 +374,23 @@ def encode_goose_pdu(message: GooseMessage) -> bytes:
 
 
 def decode_goose_pdu(data: bytes) -> GooseMessage:
-    """Decode a BER ``IECGoosePdu`` into a `GooseMessage`."""
+    """Decode a BER ``IECGoosePdu`` into a `GooseMessage`.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import (
+            GooseMessage, GooseValue, decode_goose_pdu, encode_goose_pdu,
+        )
+
+        apdu = encode_goose_pdu(
+            GooseMessage("cbRef", "dsRef", "GID", conf_rev=1, st_num=7, sq_num=2,
+                         timestamp=0.0, data=[GooseValue.integer(42)])
+        )
+        message = decode_goose_pdu(apdu)
+        print((message.st_num, message.sq_num))
+        print(message.data[0].value)
+        ```
+    """
     tag, body, _ = _read_tlv(data, 0)
     if tag != _TAG_GOOSE_PDU:
         raise GooseDecodeError(f"expected GOOSE PDU tag 0x61, got 0x{tag:02X}")
@@ -391,7 +454,19 @@ def decode_goose_pdu(data: bytes) -> GooseMessage:
 # -- link-layer frame -------------------------------------------------------
 @dataclass
 class GooseFrame:
-    """An ISO/IEC 8802-3 frame carrying a GOOSE APDU (EtherType 0x88B8)."""
+    """An ISO/IEC 8802-3 frame carrying a GOOSE APDU (EtherType 0x88B8).
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import GooseFrame
+
+        frame = GooseFrame(apdu=b"apdu-bytes", appid=0x1001)
+        raw = frame.encode()                 # the exact bytes a NIC would put on the wire
+        parsed = GooseFrame.decode(raw)
+        print(parsed.appid == 0x1001)
+        print(parsed.apdu == frame.apdu)     # link-layer framing round-trips
+        ```
+    """
 
     apdu: bytes
     destination: bytes = DEFAULT_DESTINATION
@@ -401,6 +476,7 @@ class GooseFrame:
     vlan_priority: int = 4
 
     def encode(self) -> bytes:
+        """Serialize to the on-the-wire ISO/IEC 8802-3 frame bytes (with any VLAN tag)."""
         if len(self.destination) != 6 or len(self.source) != 6:
             raise ValueError("MAC addresses must be exactly 6 bytes")
         header = bytearray(self.destination + self.source)
@@ -415,6 +491,7 @@ class GooseFrame:
 
     @classmethod
     def decode(cls, frame: bytes) -> GooseFrame:
+        """Parse raw frame bytes into a `GooseFrame` (MACs, optional VLAN, APPID, APDU)."""
         if len(frame) < 26:
             raise GooseDecodeError(f"frame too short ({len(frame)} bytes) for GOOSE")
         destination = frame[0:6]
@@ -514,6 +591,16 @@ class GoosePublisher:
         """Record a value change and return the encoded frame.
 
         Increments ``stNum`` and resets ``sqNum`` to 0.
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850.goose import GoosePublisher, GooseValue
+
+            pub = GoosePublisher("cbRef", "dsRef", "GID")
+            _ = pub.publish([GooseValue.boolean(False)], timestamp=0.0)
+            _ = pub.publish([GooseValue.boolean(True)], timestamp=1.0)
+            print((pub.st_num, pub.sq_num))  # each publish bumps stNum, resets sqNum
+            ```
         """
         self._data = list(data)
         self.st_num += 1
@@ -547,6 +634,21 @@ class GooseSubscriber:
     ``timeAllowedToLive``, so `GooseSubscriber.is_stale` reports when that deadline has passed (or
     nothing has been received yet). ``clock`` is the monotonic time source in seconds and can be
     injected for testing.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import (
+            GoosePublisher, GooseSubscriber, GooseValue,
+        )
+
+        pub = GoosePublisher("cbRef", "dsRef", "GID")
+        sub = GooseSubscriber()
+        first = sub.receive(pub.publish([GooseValue.boolean(False)], timestamp=0.0))
+        print(first.state_changed)   # first frame seen -> no change yet
+        second = sub.receive(pub.publish([GooseValue.boolean(True)], timestamp=1.0))
+        print(second.state_changed)  # stNum advanced -> state change
+        print(second.message.data[0].value)
+        ```
     """
 
     def __init__(
@@ -565,6 +667,12 @@ class GooseSubscriber:
         self._tal_seconds: float | None = None
 
     def receive(self, frame: bytes) -> GooseReception:
+        """Decode an inbound frame and report it as a `GooseReception` (flags state changes).
+
+        Raises:
+            GooseDecodeError: if the frame's ``APPID`` or ``gocbRef`` does not match the
+                subscriber's configured expectations, or the bytes are not valid GOOSE.
+        """
         parsed = GooseFrame.decode(frame)
         if self.appid is not None and parsed.appid != self.appid:
             raise GooseDecodeError(
@@ -587,6 +695,22 @@ class GooseSubscriber:
 
         True before the first frame is received, and once more than ``timeAllowedToLive`` has
         passed since the last one.
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850.goose import (
+                GoosePublisher, GooseSubscriber, GooseValue,
+            )
+
+            clock = [0.0]  # an injected time source, in seconds
+            sub = GooseSubscriber(clock=lambda: clock[0])
+            print(sub.is_stale())  # nothing received yet -> stale
+            pub = GoosePublisher("cbRef", "dsRef", "GID")  # TAL defaults to 2000 ms
+            _ = sub.receive(pub.publish([GooseValue.boolean(True)], timestamp=0.0))
+            print(sub.is_stale())  # just heard from the publisher -> fresh
+            clock[0] = 3.0         # 3 s later — past the 2 s deadline
+            print(sub.is_stale())  # missed the next frame -> stale again
+            ```
         """
         if self._last_seen is None or self._tal_seconds is None:
             return True
@@ -608,7 +732,25 @@ _BASIC_TYPE_TO_GOOSE = {
 
 
 def goose_values_from_dataset(ied: IED, dataset: DataSet) -> list[GooseValue]:
-    """Snapshot a dataset's current attribute values as GOOSE data members."""
+    """Snapshot a dataset's current attribute values as GOOSE data members.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.goose import goose_values_from_dataset
+        from pac_sim.protocols.iec61850.model import (
+            IED, BasicType, DataAttribute, DataObject, DataSet,
+            FunctionalConstraint, LogicalDevice, LogicalNode,
+        )
+
+        ied = IED("Relay")
+        ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+        stval = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        stval.value = True
+        _ = ln.add(DataObject("Trip")).add(stval)
+        values = goose_values_from_dataset(ied, DataSet("DS", ["LD0/GGIO1.Trip.stVal"]))
+        print([v.value for v in values])  # ready to hand to a GoosePublisher
+        ```
+    """
     return [
         GooseValue(_BASIC_TYPE_TO_GOOSE[attribute.basic_type], attribute.value)
         for attribute in dataset.leaves(ied)

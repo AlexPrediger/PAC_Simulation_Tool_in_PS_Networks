@@ -18,12 +18,12 @@ class DataBlock:
     block costs almost nothing until values are actually written.
 
     Example:
-        ```pycon
-        >>> block = DataBlock(8)
-        >>> block.set(2, [10, 20, 30])
-        >>> block.get(0, 6)  # unwritten addresses read back as 0
-        [0, 0, 10, 20, 30, 0]
+        ```{python}
+        from pac_sim.protocols.legacy.modbus.data_block import DataBlock
 
+        block = DataBlock(8)
+        block.set(2, [10, 20, 30])
+        print(block.get(0, 6))  # unwritten addresses read back as 0
         ```
     """
 
@@ -47,7 +47,17 @@ class DataBlock:
         return self._max_value
 
     def get(self, address: int, count: int) -> list[int]:
-        """Return ``count`` values starting at ``address`` (unset ones are 0)."""
+        """Return ``count`` values starting at ``address`` (unset ones are 0).
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.legacy.modbus.data_block import DataBlock
+
+            block = DataBlock(4)
+            block.set(2, [99])
+            print(block.get(0, 4))  # unwritten addresses read back as 0
+            ```
+        """
         self._check_range(address, count)
         return [self._values.get(address + offset, 0) for offset in range(count)]
 
@@ -55,6 +65,15 @@ class DataBlock:
         """Write ``values`` starting at ``address``.
 
         Validation happens up front, so an illegal value never leaves a partial write behind.
+
+        Example:
+            ```{python}
+            #| error: true
+            from pac_sim.protocols.legacy.modbus.data_block import DataBlock
+
+            coils = DataBlock(8, max_value=1)
+            coils.set(0, [2])  # 2 exceeds max_value=1 -> ModbusError, nothing written
+            ```
         """
         items = list(values)
         self._check_range(address, len(items))
