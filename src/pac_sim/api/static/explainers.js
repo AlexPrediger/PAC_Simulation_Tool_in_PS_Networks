@@ -58,6 +58,38 @@
   const W = 560, GUT = 78, XA = 196, XB = 494;
   const HEAD = 40, ROW_F = 44, ROW_G = 26;
 
+  // Playback: each step is held for its real duration x a slow-motion factor, so
+  // the animation keeps the protocol's proportions (a 10 ms response really does
+  // linger ~2.5x longer than a 4 ms silence) instead of a flat tick.
+  //
+  // The factor is derived per diagram from the shortest *meaningful* step, so
+  // everything clears MIN_DWELL. Steps far below that (a 10 us GOOSE frame next
+  // to a 1 s heartbeat spans ~100000:1) are ignored when picking the factor, and
+  // anything that would run past MAX_DWELL is capped and flagged "compressed".
+  const MIN_DWELL = 350, MAX_DWELL = 2600;
+  const REDUCE = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const fmtFactor = (f) =>
+    f >= 1e6 ? (f / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : f >= 1e3 ? Math.round(f / 1e3) + "k" : Math.round(f);
+
+  function pace(rows) {
+    const durs = rows.map((r) => r.dur).filter((d) => d > 0);
+    if (!durs.length) {
+      rows.forEach((r) => (r.dwell = MIN_DWELL));
+      return 1;
+    }
+    const maxD = Math.max(...durs);
+    // ignore negligible steps (<1/1000 of the longest) when choosing the factor
+    const meaningful = durs.filter((d) => d >= maxD / 1000);
+    const factor = MIN_DWELL / Math.min(...meaningful);
+    rows.forEach((r) => {
+      const want = r.dur > 0 ? r.dur * factor : MIN_DWELL;
+      r.dwell = Math.min(MAX_DWELL, Math.max(MIN_DWELL, want));
+      r.compressed = want > MAX_DWELL;
+    });
+    return factor;
+  }
+
   function render(m) {
     const host = document.getElementById(m.el);
     if (!host) return;
@@ -77,6 +109,7 @@
     const H = y + 20;
     m.rows = rows;
     m.total = t;
+    m.factor = pace(rows);
 
     let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.aria)}">`;
     // lifelines
@@ -120,9 +153,13 @@
     host.innerHTML = svg;
 
     const tot = document.getElementById(m.totalEl);
-    if (tot) tot.textContent = `${steps.filter((s) => s.t === "f").length} frames · total ${fmt(t)}`;
+    if (tot) {
+      tot.textContent =
+        `${steps.filter((s) => s.t === "f").length} frames · total ${fmt(t)} · slow-mo ×${fmtFactor(m.factor)}`;
+    }
     m.i = Math.min(m.i || 0, rows.length - 1);
     highlight(m);
+    schedule(m);
   }
 
   function highlight(m) {
@@ -138,8 +175,20 @@
     const s = r.s;
     const who = s.t === "f" ? (s.dir > 0 ? `${m.actors[0].label} → ${m.actors[1].label}` : `${m.actors[1].label} → ${m.actors[0].label}`) : "";
     cap.textContent = `t = ${fmt(r.t0)}   ${who ? who + "   " : ""}${s.label}` +
-      (r.dur ? `   (${fmt(r.dur)})` : "");
+      (r.dur ? `   (${fmt(r.dur)})` : "") + (r.compressed ? "   · compressed" : "");
     cap.className = "sm-cap" + (s.kind ? " k-" + s.kind : "");
+  }
+
+  // Hold each step for its own scaled duration, then advance.
+  function schedule(m) {
+    clearTimeout(m.timer);
+    if (REDUCE || !m.rows || !m.rows.length) return;
+    const dwell = (m.rows[m.i] && m.rows[m.i].dwell) || MIN_DWELL;
+    m.timer = setTimeout(() => {
+      m.i = (m.i + 1) % m.rows.length;
+      highlight(m);
+      schedule(m);
+    }, dwell);
   }
 
   const MACHINES = [
@@ -205,14 +254,4 @@
     render(m);
   });
 
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reduce) {
-    setInterval(() => {
-      MACHINES.forEach((m) => {
-        if (!m.rows || !m.rows.length) return;
-        m.i = (m.i + 1) % m.rows.length;
-        highlight(m);
-      });
-    }, 1400);
-  }
 })();
