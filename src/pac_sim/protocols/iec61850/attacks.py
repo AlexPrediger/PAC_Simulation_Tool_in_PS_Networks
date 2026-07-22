@@ -25,26 +25,25 @@ Example:
     A protection relay publishes "no trip". An attacker sniffs that one frame, forges a counterfeit
     "trip" with a higher ``stNum``, and a subscriber accepts the attacker's value as genuine:
 
-    ```pycon
-    >>> from pac_sim.protocols.iec61850 import GoosePublisher, GooseSubscriber, GooseValue
-    >>> relay = GoosePublisher("RELAYLD/LLN0$GO$gcbTrip", "RELAYLD/LLN0$TripDs", "RelayTrip",
-    ...                        appid=0x1001)
-    >>> genuine = relay.publish([GooseValue.boolean(False)], timestamp=1_700_000_000.0)
-    >>> # 1. Recon: one sniffed plaintext frame reveals every identifier.
-    >>> attacker = GooseAttacker.from_frame(genuine)
-    >>> attacker.gocb_ref
-    'RELAYLD/LLN0$GO$gcbTrip'
-    >>> # 2. Inject a forged TRIP with stNum above the genuine one (sniffed stNum was 1).
-    >>> forged = attacker.forge([GooseValue.boolean(True)], st_num=2, timestamp=1_700_000_000.5)
-    >>> # 3. A breaker subscriber cannot tell the forgery from the real relay.
-    >>> sub = GooseSubscriber(appid=0x1001, gocb_ref="RELAYLD/LLN0$GO$gcbTrip")
-    >>> _ = sub.receive(genuine)         # genuine state: stNum=1, trip=False
-    >>> reception = sub.receive(forged)  # the attacker's frame
-    >>> reception.state_changed          # accepted as a fresh state change …
-    True
-    >>> reception.message.data[0].value  # … and the breaker now believes: TRIP
-    True
+    ```{python}
+    from pac_sim.protocols.iec61850 import (
+        GooseAttacker, GoosePublisher, GooseSubscriber, GooseValue,
+    )
 
+    relay = GoosePublisher("RELAYLD/LLN0$GO$gcbTrip", "RELAYLD/LLN0$TripDs", "RelayTrip",
+                           appid=0x1001)
+    genuine = relay.publish([GooseValue.boolean(False)], timestamp=1_700_000_000.0)
+    # 1. Recon: one sniffed plaintext frame reveals every identifier.
+    attacker = GooseAttacker.from_frame(genuine)
+    print(attacker.gocb_ref)
+    # 2. Inject a forged TRIP with stNum above the genuine one (sniffed stNum was 1).
+    forged = attacker.forge([GooseValue.boolean(True)], st_num=2, timestamp=1_700_000_000.5)
+    # 3. A breaker subscriber cannot tell the forgery from the real relay.
+    sub = GooseSubscriber(appid=0x1001, gocb_ref="RELAYLD/LLN0$GO$gcbTrip")
+    _ = sub.receive(genuine)         # genuine state: stNum=1, trip=False
+    reception = sub.receive(forged)  # the attacker's frame
+    print(reception.state_changed)          # accepted as a fresh state change …
+    print(reception.message.data[0].value)  # … and the breaker now believes: TRIP
     ```
 """
 
@@ -71,6 +70,20 @@ class GooseAttacker:
     Construct one directly from identifiers, or — modelling reconnaissance — learn them from a
     single sniffed frame with `GooseAttacker.from_frame`. Every field an attacker needs travels in
     clear in a normal GOOSE frame, so ``from_frame`` is all the setup a real attacker requires.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850 import GoosePublisher, GooseValue
+        from pac_sim.protocols.iec61850.attacks import GooseAttacker
+
+        # one sniffed frame is all the setup a real attacker needs
+        victim = GoosePublisher("LD/LLN0$GO$gcb", "LD/LLN0$DS", "GID", appid=0x1001)
+        sniffed = victim.publish([GooseValue.boolean(False)], timestamp=0.0)
+        attacker = GooseAttacker.from_frame(sniffed)
+        print(attacker.appid == 0x1001)  # recon recovered the victim's APPID from cleartext
+        forged = attacker.forge([GooseValue.boolean(True)], st_num=99)
+        print(len(forged) > 0)           # a counterfeit "trip" frame, indistinguishable on the wire
+        ```
     """
 
     def __init__(
@@ -106,6 +119,17 @@ class GooseAttacker:
         victim's source MAC, so the forgery is indistinguishable at layer 2; set it False to keep
         the attacker's own MAC (what a naive injection tool would do, and what MAC-based detection
         could catch).
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850 import GoosePublisher, GooseValue
+            from pac_sim.protocols.iec61850.attacks import GooseAttacker
+
+            victim = GoosePublisher("LD/LLN0$GO$gcb", "LD/LLN0$DS", "GID", appid=0x1001)
+            sniffed = victim.publish([GooseValue.boolean(False)], timestamp=0.0)
+            attacker = GooseAttacker.from_frame(sniffed)
+            print((attacker.gocb_ref, attacker.appid))  # recovered from the cleartext frame
+            ```
         """
         parsed = GooseFrame.decode(frame)
         message = decode_goose_pdu(parsed.apdu)
@@ -136,6 +160,18 @@ class GooseAttacker:
         exceed the ``stNum`` the subscriber last saw from the genuine publisher (which the attacker
         reads from sniffed frames). The returned bytes are exactly what the real device would put on
         the wire for those values — a subscriber has no protocol-level way to reject them.
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850 import GoosePublisher, GooseSubscriber, GooseValue
+            from pac_sim.protocols.iec61850.attacks import GooseAttacker
+
+            victim = GoosePublisher("LD/LLN0$GO$gcb", "LD/LLN0$DS", "GID", appid=0x1001)
+            attacker = GooseAttacker.from_frame(victim.publish([GooseValue.boolean(False)]))
+            forged = attacker.forge([GooseValue.boolean(True)], st_num=99)
+            reception = GooseSubscriber(appid=0x1001).receive(forged)
+            print(reception.message.data[0].value)  # a counterfeit TRIP the subscriber trusts
+            ```
         """
         message = GooseMessage(
             gocb_ref=self.gocb_ref,
@@ -166,5 +202,16 @@ class GooseAttacker:
         has any effect depends on the subscriber's ``stNum`` tracking — a stale ``stNum`` is ignored
         by a subscriber that has already moved on, which is why injection (`forge`, with a bumped
         ``stNum``) is the more potent technique.
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850 import GoosePublisher, GooseValue
+            from pac_sim.protocols.iec61850.attacks import GooseAttacker
+
+            captured = GoosePublisher("LD/LLN0$GO$gcb", "LD/LLN0$DS", "GID").publish(
+                [GooseValue.boolean(True)], timestamp=0.0
+            )
+            print(GooseAttacker.replay(captured) == captured)  # the exact bytes go back out
+            ```
         """
         return bytes(frame)

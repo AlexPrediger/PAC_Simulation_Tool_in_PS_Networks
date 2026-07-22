@@ -99,6 +99,7 @@ class SimEvent:
     detail: dict[str, Json] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Json]:
+        """Serialize the event to a JSON-friendly dict (as sent to the UI)."""
         return {
             "seq": self.seq,
             "timestamp": self.timestamp,
@@ -115,14 +116,13 @@ class EventBus:
     `EventBus.close` on shutdown).
 
     Example:
-        ```pycon
-        >>> bus = EventBus()
-        >>> event = bus.emit("device.created", "Created X", device="modbus-1")
-        >>> event.type
-        'device.created'
-        >>> [e.summary for e in bus.history()]
-        ['Created X']
+        ```{python}
+        from pac_sim.simulation.runtime import EventBus
 
+        bus = EventBus()
+        event = bus.emit("device.created", "Created X", device="modbus-1")
+        print(event.type)
+        print([e.summary for e in bus.history()])
         ```
     """
 
@@ -132,6 +132,7 @@ class EventBus:
         self._seq = itertools.count(1)
 
     def emit(self, type: str, summary: str, **detail: Json) -> SimEvent:
+        """Record an event, fan it out to subscribers, and return it."""
         event = SimEvent(next(self._seq), time.time(), type, summary, detail)
         self._history.append(event)
         for queue in self._queues:
@@ -139,6 +140,7 @@ class EventBus:
         return event
 
     def history(self) -> list[SimEvent]:
+        """Return the retained events, oldest first (bounded by the history size)."""
         return list(self._history)
 
     def close(self) -> None:
@@ -148,6 +150,7 @@ class EventBus:
 
     @contextlib.contextmanager
     def subscribe(self) -> Generator[asyncio.Queue[SimEvent | None]]:
+        """Context manager yielding a queue of live events; unsubscribes on exit."""
         queue: asyncio.Queue[SimEvent | None] = asyncio.Queue()
         self._queues.add(queue)
         try:
@@ -396,12 +399,12 @@ class SimulationRuntime:
         Devices can be created and inspected without starting them (no sockets
         are bound until ``start_device``):
 
-        ```pycon
-        >>> runtime = SimulationRuntime()
-        >>> _ = runtime.create_goose_device("Relay", [Signal("trip", "bool", False)], [])
-        >>> [d["name"] for d in runtime.snapshot()]
-        ['Relay']
+        ```{python}
+        from pac_sim.simulation.runtime import Signal, SimulationRuntime
 
+        runtime = SimulationRuntime()
+        _ = runtime.create_goose_device("Relay", [Signal("trip", "bool", False)], [])
+        print([d["name"] for d in runtime.snapshot()])
         ```
     """
 
@@ -415,6 +418,7 @@ class SimulationRuntime:
 
     # -- inventory ---------------------------------------------------------
     def snapshot(self) -> list[dict[str, Json]]:
+        """Return a UI snapshot dict for every device (GOOSE, Modbus, gateway)."""
         nodes: list[_Node] = [
             *self._goose.values(),
             *self._modbus.values(),
@@ -451,6 +455,7 @@ class SimulationRuntime:
     def create_goose_device(
         self, name: str, signals: Sequence[Signal], subscribes_to: Sequence[str]
     ) -> str:
+        """Create a GOOSE device with the given signals and subscriptions; return its id."""
         device_id = self._new_id(DeviceKind.GOOSE)
         node = _GooseNode(device_id, name, next(self._appids), list(signals))
         for source_id in subscribes_to:
@@ -504,6 +509,7 @@ class SimulationRuntime:
     def create_modbus_device(
         self, name: str, host: str = "127.0.0.1", port: int | None = None
     ) -> str:
+        """Create a Modbus device (auto-assigning a free port if none given); return its id."""
         device_id = self._new_id(DeviceKind.MODBUS)
         node = _ModbusNode(device_id, name, host, port if port is not None else _free_port())
         self._modbus[device_id] = node
@@ -524,6 +530,7 @@ class SimulationRuntime:
         mappings: Sequence[GatewayMapping],
         poll_interval_ms: int = 1000,
     ) -> str:
+        """Create a gateway bridging an existing GOOSE and Modbus device; return its id."""
         goose = self._require_goose(goose_id)
         modbus = self._require_modbus(modbus_id)
         device_id = self._new_id(DeviceKind.GATEWAY)
@@ -533,6 +540,7 @@ class SimulationRuntime:
         return device_id
 
     async def delete_device(self, device_id: str) -> None:
+        """Stop the device and remove it from the runtime."""
         node = self._find(device_id)
         await self.stop_device(device_id)
         if isinstance(node, _GooseNode):
@@ -545,6 +553,7 @@ class SimulationRuntime:
 
     # -- lifecycle ---------------------------------------------------------
     async def start_device(self, device_id: str) -> None:
+        """Bring a device online — bind a Modbus socket or begin gateway polling."""
         node = self._find(device_id)
         if node.status is DeviceStatus.RUNNING:
             return
@@ -556,6 +565,7 @@ class SimulationRuntime:
             self._start_polling(node)
 
     async def stop_device(self, device_id: str) -> None:
+        """Take a device offline (stop its server/polling) without removing it."""
         node = self._find(device_id)
         if node.status is DeviceStatus.STOPPED:
             return
@@ -615,6 +625,7 @@ class SimulationRuntime:
                 await self.delete_device(device_id)
 
     async def shutdown(self) -> None:
+        """Stop every device and wake live event subscribers so streams can end."""
         for device_id in [*self._modbus, *self._goose, *self._gateways]:
             with contextlib.suppress(DeviceError):
                 await self.stop_device(device_id)
@@ -622,11 +633,13 @@ class SimulationRuntime:
 
     # -- GOOSE actions -----------------------------------------------------
     def set_signal(self, device_id: str, name: str, value: bool | int | float) -> None:
+        """Set a GOOSE device's named signal (published on the next step/publish)."""
         node = self._require_goose(device_id)
         stored = node.set_signal(name, value)
         self.events.emit("signal.set", f"{node.name}.{name} = {stored}", device=device_id)
 
     async def publish(self, device_id: str) -> None:
+        """Publish the GOOSE device's current dataset now, routing frames to subscribers."""
         node = self._require_goose(device_id)
         if node.status is not DeviceStatus.RUNNING:
             raise DeviceError(f"{node.name} is not running")
@@ -784,6 +797,7 @@ class SimulationRuntime:
                 await self._bridge(gateway, frame, values)
 
     async def pump_gateway(self, device_id: str) -> None:
+        """Run one gateway cycle: scan its Modbus points and publish them as GOOSE."""
         gateway = self._gateways.get(device_id)
         if gateway is None:
             raise DeviceError(f"no gateway {device_id!r}")
@@ -814,6 +828,7 @@ class SimulationRuntime:
     async def modbus_read(
         self, device_id: str, table: ModbusTable, address: int, count: int
     ) -> list[int]:
+        """Read a range from a Modbus device's table and record the event."""
         node = self._require_modbus(device_id)
         values = await _modbus_get(node.simulator, table, address, count)
         self.events.emit(
@@ -829,6 +844,7 @@ class SimulationRuntime:
     async def modbus_write(
         self, device_id: str, table: ModbusTable, address: int, values: Sequence[int]
     ) -> None:
+        """Write values into a Modbus device's table (a bound gateway reads them next scan)."""
         node = self._require_modbus(device_id)
         await _modbus_set(node.simulator, table, address, values)
         self.events.emit(

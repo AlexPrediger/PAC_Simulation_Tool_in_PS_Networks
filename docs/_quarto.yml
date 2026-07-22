@@ -24,6 +24,7 @@ interlinks:
     pac_sim.protocols.iec61850.model: ""
     pac_sim.protocols.iec61850.goose: ""
     pac_sim.protocols.iec61850.device: ""
+    pac_sim.protocols.iec61850.attacks: ""
     pac_sim.protocols.iec61850.exceptions: ""
     pac_sim.simulation.gateway: ""
     pac_sim.simulation.runtime: ""
@@ -101,6 +102,15 @@ quartodoc:
         - protocols.iec61850.goose.encode_goose_pdu
         - protocols.iec61850.goose.decode_goose_pdu
         - protocols.iec61850.goose.goose_values_from_dataset
+    - title: IEC 61850 — GOOSE security (attacks)
+      desc: >-
+        A substation-LAN attacker against GOOSE — reconnaissance, false-data
+        injection, and replay — modelling the lack of authentication and
+        encryption in base IEC 61850-8-1 GOOSE.
+      contents:
+        - name: protocols.iec61850.attacks
+          children: linked
+        - protocols.iec61850.attacks.GooseAttacker
     - title: Simulation & orchestration
       desc: >-
         The Modbus↔GOOSE gateway, the UI-facing runtime registry, and the

@@ -64,25 +64,27 @@ class GooseDevice:
         Build an IED with one boolean, publish it, then flip it and observe the
         state-change framing (``stNum`` bumps, ``sqNum`` resets):
 
-        ```pycon
-        >>> from pac_sim.protocols.iec61850.model import (
-        ...     BasicType, DataAttribute, DataObject, FunctionalConstraint,
-        ...     LogicalDevice, LogicalNode,
-        ... )
-        >>> ied = IED("Relay")
-        >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
-        >>> trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
-        >>> _ = ln.add(DataObject("Trip")).add(trip)
-        >>> dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
-        >>> device = GooseDevice(ied)
-        >>> cb = device.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
-        >>> _ = device.step(timestamp=0.0)       # first publish (stNum=1, sqNum=0)
-        >>> trip.value = True
-        >>> frames = device.step(timestamp=1.0)  # value changed -> new state
-        >>> message = decode_goose_pdu(GooseFrame.decode(frames[0]).apdu)
-        >>> (message.st_num, message.sq_num)
-        (2, 0)
+        ```{python}
+        from pac_sim.protocols.iec61850 import (
+            IED, DataSet, GooseDevice, GooseFrame, decode_goose_pdu,
+        )
+        from pac_sim.protocols.iec61850.model import (
+            BasicType, DataAttribute, DataObject, FunctionalConstraint,
+            LogicalDevice, LogicalNode,
+        )
 
+        ied = IED("Relay")
+        ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+        trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        _ = ln.add(DataObject("Trip")).add(trip)
+        dataset = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+        device = GooseDevice(ied)
+        cb = device.add_control_block("Relay/LLN0$GO$gcb", dataset, "Relay/LLN0$DS", "GID")
+        _ = device.step(timestamp=0.0)       # first publish (stNum=1, sqNum=0)
+        trip.value = True
+        frames = device.step(timestamp=1.0)  # value changed -> new state
+        message = decode_goose_pdu(GooseFrame.decode(frames[0]).apdu)
+        print((message.st_num, message.sq_num))
         ```
     """
 
@@ -136,7 +138,20 @@ class GooseDevice:
         return publisher
 
     def subscribe(self, appid: int, gocb_ref: str, on_receive: ReceiveCallback) -> None:
-        """React to GOOSE matching ``appid`` and ``gocb_ref`` via ``on_receive``."""
+        """React to GOOSE matching ``appid`` and ``gocb_ref`` via ``on_receive``.
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850 import GoosePublisher, GooseDevice, GooseValue
+
+            relay = GoosePublisher("gcb", "DS", "GID", appid=0x1001)
+            breaker = GooseDevice("Breaker")
+            seen = []
+            breaker.subscribe(0x1001, "gcb", lambda r: seen.append(r.message.data[0].value))
+            _ = breaker.deliver(relay.publish([GooseValue.boolean(True)], timestamp=0.0))
+            print(seen)  # the callback fired with the delivered value
+            ```
+        """
         self._subscriptions.append(
             _Subscription(
                 appid=appid,
@@ -152,6 +167,35 @@ class GooseDevice:
         A control block whose dataset changed since it was last published sends a state-change
         frame (``stNum`` bumped, ``sqNum`` reset); an unchanged one sends a heartbeat
         retransmission (``sqNum`` bumped).
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850 import (
+                IED, DataSet, GooseDevice, GooseFrame, decode_goose_pdu,
+            )
+            from pac_sim.protocols.iec61850.model import (
+                BasicType, DataAttribute, DataObject, FunctionalConstraint,
+                LogicalDevice, LogicalNode,
+            )
+
+            ied = IED("Relay")
+            ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+            trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+            _ = ln.add(DataObject("Trip")).add(trip)
+            device = GooseDevice(ied)
+            _ = device.add_control_block(
+                "gcb", DataSet("DS", ["LD0/GGIO1.Trip.stVal"]), "DS", "GID"
+            )
+
+            def st_sq(frame):
+                m = decode_goose_pdu(GooseFrame.decode(frame).apdu)
+                return (m.st_num, m.sq_num)
+
+            print(st_sq(device.step(timestamp=0.0)[0]))  # first publish
+            print(st_sq(device.step(timestamp=1.0)[0]))  # unchanged -> heartbeat, sqNum++
+            trip.value = True
+            print(st_sq(device.step(timestamp=2.0)[0]))  # changed -> state change, stNum++, sqNum=0
+            ```
         """
         moment = time.time() if timestamp is None else timestamp
         frames: list[bytes] = []
@@ -169,6 +213,19 @@ class GooseDevice:
         """Route an inbound frame to every matching subscription.
 
         Returns the receptions delivered (empty if nothing subscribed to it).
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850 import GoosePublisher, GooseDevice, GooseValue
+
+            relay = GoosePublisher("gcb", "DS", "GID", appid=0x1001)
+            breaker = GooseDevice("Breaker")
+            breaker.subscribe(0x1001, "gcb", lambda r: None)
+            frame = relay.publish([GooseValue.boolean(True)], timestamp=0.0)
+            print(len(breaker.deliver(frame)))  # 1 matching subscription
+            other = GoosePublisher("other", "DS", "GID", appid=0x2002)
+            print(len(breaker.deliver(other.publish([GooseValue.boolean(True)]))))  # no match -> 0
+            ```
         """
         parsed = GooseFrame.decode(frame)
         gocb_ref = decode_goose_pdu(parsed.apdu).gocb_ref

@@ -44,8 +44,10 @@ explaining why.
 - **Every new protocol/feature ships a small BVT** (build-verification test) in
   [tests/bvt/](tests/bvt/) covering its happy path. Run the smoke suite alone
   with `uv run pytest -m bvt`.
-- Docstring `Example:` blocks are executed as doctests — keep them correct and
-  deterministic (no socket binding).
+- Docstring `Example:` blocks are executable Quarto `{python}` cells: they run
+  when the docs are built and are exercised by
+  [tests/test_documented_examples.py](tests/test_documented_examples.py). Keep
+  them correct and deterministic (no socket binding).
 
 ## Dependencies
 
@@ -74,8 +76,8 @@ quarto preview           # live-reloading site (needs the Quarto CLI)
 
 ## Where code goes
 
-- `protocols/legacy/` — legacy serial protocols (IEC 60870-5-10x, Modbus, …)
-- `protocols/iec61850/` — MMS, GOOSE, Sampled Values
+- `protocols/legacy/` — legacy serial protocols (Modbus)
+- `protocols/iec61850/` — GOOSE and the IEC 61850 information model
 - `network/` — topology and Ethernet transport emulation
 - `simulation/` — scenario orchestration and time stepping
 - `cli.py` — command-line surface

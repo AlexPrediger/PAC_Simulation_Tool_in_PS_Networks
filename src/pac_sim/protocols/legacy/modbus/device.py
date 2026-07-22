@@ -52,25 +52,22 @@ class ModbusDevice:
     function code.
 
     Example:
-        ```pycon
-        >>> device = ModbusDevice(unit_id=1)
-        >>> device.write_multiple_registers(0, [230, 231])
-        >>> device.read_holding_registers(0, 2)
-        [230, 231]
-        >>> device.write_single_coil(3, True)
-        >>> device.read_coils(3, 1)
-        [True]
+        ```{python}
+        from pac_sim.protocols.legacy.modbus import ModbusDevice
 
+        device = ModbusDevice(unit_id=1)
+        device.write_multiple_registers(0, [230, 231])
+        print(device.read_holding_registers(0, 2))
+        device.write_single_coil(3, True)
+        print(device.read_coils(3, 1))
         ```
 
         Discrete inputs and input registers have no write function code, so
         drive them from a simulation by writing the block directly:
 
-        ```pycon
-        >>> device.input_registers.set(0, [400])
-        >>> device.read_input_registers(0, 1)
-        [400]
-
+        ```{python}
+        device.input_registers.set(0, [400])
+        print(device.read_input_registers(0, 1))
         ```
     """
 
@@ -101,33 +98,41 @@ class ModbusDevice:
 
     # -- reads (FC 01-04) --------------------------------------------------
     def read_coils(self, address: int, count: int) -> list[bool]:
+        """Read ``count`` coils from ``address`` as booleans (FC 01)."""
         _check_quantity(count, MAX_READ_BITS)
         return [bool(value) for value in self.coils.get(address, count)]
 
     def read_discrete_inputs(self, address: int, count: int) -> list[bool]:
+        """Read ``count`` discrete inputs from ``address`` as booleans (FC 02)."""
         _check_quantity(count, MAX_READ_BITS)
         return [bool(value) for value in self.discrete_inputs.get(address, count)]
 
     def read_holding_registers(self, address: int, count: int) -> list[int]:
+        """Read ``count`` holding registers from ``address`` (FC 03)."""
         _check_quantity(count, MAX_READ_REGISTERS)
         return self.holding_registers.get(address, count)
 
     def read_input_registers(self, address: int, count: int) -> list[int]:
+        """Read ``count`` input registers from ``address`` (FC 04)."""
         _check_quantity(count, MAX_READ_REGISTERS)
         return self.input_registers.get(address, count)
 
     # -- writes (FC 05, 06, 15, 16) ----------------------------------------
     def write_single_coil(self, address: int, value: bool) -> None:
+        """Write a single coil at ``address`` (FC 05)."""
         self.coils.set(address, [1 if value else 0])
 
     def write_single_register(self, address: int, value: int) -> None:
+        """Write a single holding register at ``address`` (FC 06)."""
         self.holding_registers.set(address, [value])
 
     def write_multiple_coils(self, address: int, values: Sequence[bool]) -> None:
+        """Write consecutive coils starting at ``address`` (FC 15)."""
         _check_quantity(len(values), MAX_WRITE_BITS)
         self.coils.set(address, [1 if value else 0 for value in values])
 
     def write_multiple_registers(self, address: int, values: Sequence[int]) -> None:
+        """Write consecutive holding registers starting at ``address`` (FC 16)."""
         _check_quantity(len(values), MAX_WRITE_REGISTERS)
         self.holding_registers.set(address, values)
 

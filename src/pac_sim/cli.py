@@ -9,6 +9,7 @@ from pac_sim import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the ``pac-sim`` argument parser (the ``run`` and ``serve`` subcommands)."""
     parser = argparse.ArgumentParser(
         prog="pac-sim",
         description="Simulate communication in power supply networks.",
@@ -34,6 +35,7 @@ def _serve(host: str, port: int) -> None:  # pragma: no cover - starts a blockin
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point: parse ``argv`` and dispatch to the chosen subcommand."""
     parser = build_parser()
     args = parser.parse_args(argv)
 

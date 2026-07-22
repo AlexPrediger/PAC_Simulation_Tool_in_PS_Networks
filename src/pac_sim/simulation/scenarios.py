@@ -7,14 +7,12 @@ mappings by device name, then starts everything so it is immediately live.
 Example:
     The preset scenarios are keyed by id:
 
-    ```pycon
-    >>> sorted(SCENARIOS)[:3]
-    ['concentrator', 'goose-poison', 'goose-spoof']
-    >>> sorted(SCENARIOS)[3:]
-    ['goose-to-modbus', 'goose-trip', 'modbus-to-goose']
-    >>> SCENARIOS["goose-trip"].name
-    'GOOSE protection trip'
+    ```{python}
+    from pac_sim.simulation.scenarios import SCENARIOS
 
+    print(sorted(SCENARIOS)[:3])
+    print(sorted(SCENARIOS)[3:])
+    print(SCENARIOS["goose-trip"].name)
     ```
 """
 
@@ -38,6 +36,8 @@ Table = Literal["coils", "discrete_inputs", "holding_registers", "input_register
 
 @dataclass(frozen=True)
 class SignalSpec:
+    """Declarative spec for one GOOSE signal (name, kind, initial value)."""
+
     name: str
     kind: SignalKind
     value: bool | int | float = False
@@ -45,6 +45,8 @@ class SignalSpec:
 
 @dataclass(frozen=True)
 class GooseSpec:
+    """Declarative spec for a GOOSE device: its signals and the devices it subscribes to."""
+
     name: str
     signals: tuple[SignalSpec, ...] = ()
     subscribes_to: tuple[str, ...] = ()
@@ -52,11 +54,15 @@ class GooseSpec:
 
 @dataclass(frozen=True)
 class ModbusSpec:
+    """Declarative spec for a Modbus device (identified by name)."""
+
     name: str
 
 
 @dataclass(frozen=True)
 class MapSpec:
+    """Declarative spec for one gateway mapping (a signal <-> a Modbus table address)."""
+
     direction: Direction
     signal: str
     table: Table
@@ -65,6 +71,8 @@ class MapSpec:
 
 @dataclass(frozen=True)
 class GatewaySpec:
+    """Declarative spec for a gateway: the two devices it links and their mappings."""
+
     name: str
     goose: str
     modbus: str
@@ -74,6 +82,8 @@ class GatewaySpec:
 
 @dataclass(frozen=True)
 class Scenario:
+    """A preset topology (GOOSE/Modbus devices, gateways) the UI can load in one click."""
+
     id: str
     name: str
     description: str

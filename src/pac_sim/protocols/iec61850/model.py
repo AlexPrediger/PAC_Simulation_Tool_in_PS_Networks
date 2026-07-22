@@ -16,19 +16,21 @@ Example:
     Build a small model, resolve a leaf by its object reference, and expand a
     dataset to the attribute values a GOOSE frame would carry:
 
-    ```pycon
-    >>> ied = IED("Relay")
-    >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
-    >>> pos = ln.add(DataObject("Pos"))
-    >>> stval = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
-    >>> _ = pos.add(stval)
-    >>> stval.value = True
-    >>> ied.resolve("LD0/XCBR1.Pos.stVal").value
-    True
-    >>> dataset = DataSet("DS", ["LD0/XCBR1.Pos.stVal"])
-    >>> [(leaf.name, leaf.value) for leaf in dataset.leaves(ied)]
-    [('stVal', True)]
+    ```{python}
+    from pac_sim.protocols.iec61850.model import (
+        IED, BasicType, DataAttribute, DataObject, DataSet,
+        FunctionalConstraint, LogicalDevice, LogicalNode,
+    )
 
+    ied = IED("Relay")
+    ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+    pos = ln.add(DataObject("Pos"))
+    stval = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+    _ = pos.add(stval)
+    stval.value = True
+    print(ied.resolve("LD0/XCBR1.Pos.stVal").value)
+    dataset = DataSet("DS", ["LD0/XCBR1.Pos.stVal"])
+    print([(leaf.name, leaf.value) for leaf in dataset.leaves(ied)])
     ```
 """
 
@@ -75,7 +77,18 @@ class BasicType(Enum):
 
 @dataclass
 class DataAttribute:
-    """An addressable leaf value with a basic type and functional constraint."""
+    """An addressable leaf value with a basic type and functional constraint.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.model import BasicType, DataAttribute, FunctionalConstraint
+
+        stval = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        stval.value = True
+        print((stval.name, stval.value))
+        print(stval.basic_type.value)
+        ```
+    """
 
     name: str
     basic_type: BasicType
@@ -85,7 +98,20 @@ class DataAttribute:
 
 @dataclass
 class DataObject:
-    """A named node holding child data objects and/or data attributes."""
+    """A named node holding child data objects and/or data attributes.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.model import (
+            BasicType, DataAttribute, DataObject, FunctionalConstraint,
+        )
+
+        pos = DataObject("Pos")
+        stval = pos.add(DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST))
+        print(list(pos.children))  # children are keyed by name
+        print(stval.name)          # add() returns the child it stored
+        ```
+    """
 
     name: str
     children: dict[str, DataNode] = field(default_factory=dict)
@@ -98,36 +124,76 @@ class DataObject:
 
 @dataclass
 class LogicalNode:
-    """A logical node (e.g. ``LLN0``, ``XCBR1``) grouping data objects."""
+    """A logical node (e.g. ``LLN0``, ``XCBR1``) grouping data objects.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.model import DataObject, LogicalNode
+
+        xcbr = LogicalNode("XCBR1")
+        xcbr.add(DataObject("Pos"))
+        print(list(xcbr.data_objects))
+        ```
+    """
 
     name: str
     data_objects: dict[str, DataObject] = field(default_factory=dict)
 
     def add(self, data_object: DataObject) -> DataObject:
+        """Add a data object (keyed by its name) and return it."""
         self.data_objects[data_object.name] = data_object
         return data_object
 
 
 @dataclass
 class LogicalDevice:
-    """A logical device grouping logical nodes."""
+    """A logical device grouping logical nodes.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.model import LogicalDevice, LogicalNode
+
+        ld = LogicalDevice("LD0")
+        ld.add(LogicalNode("LLN0"))
+        ld.add(LogicalNode("XCBR1"))
+        print(list(ld.logical_nodes))
+        ```
+    """
 
     name: str
     logical_nodes: dict[str, LogicalNode] = field(default_factory=dict)
 
     def add(self, logical_node: LogicalNode) -> LogicalNode:
+        """Add a logical node (keyed by its name) and return it."""
         self.logical_nodes[logical_node.name] = logical_node
         return logical_node
 
 
 @dataclass
 class IED:
-    """An intelligent electronic device (server) containing logical devices."""
+    """An intelligent electronic device (server) containing logical devices.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.model import (
+            IED, BasicType, DataAttribute, DataObject, FunctionalConstraint,
+            LogicalDevice, LogicalNode,
+        )
+
+        ied = IED("Relay")
+        ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+        pos = ln.add(DataObject("Pos"))
+        _ = pos.add(DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST))
+        print(list(ied.logical_devices))
+        print(ied.resolve("LD0/XCBR1.Pos.stVal").name)  # address a leaf by object reference
+        ```
+    """
 
     name: str
     logical_devices: dict[str, LogicalDevice] = field(default_factory=dict)
 
     def add(self, logical_device: LogicalDevice) -> LogicalDevice:
+        """Add a logical device (keyed by its name) and return it."""
         self.logical_devices[logical_device.name] = logical_device
         return logical_device
 
@@ -135,13 +201,15 @@ class IED:
         """Resolve an object reference ``LDName/LNName.DoName[.DaName...]``.
 
         Example:
-            ```pycon
-            >>> ied = IED("Relay")
-            >>> ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
-            >>> _ = ln.add(DataObject("Pos"))
-            >>> ied.resolve("LD0/XCBR1.Pos").name
-            'Pos'
+            ```{python}
+            from pac_sim.protocols.iec61850.model import (
+                IED, DataObject, LogicalDevice, LogicalNode,
+            )
 
+            ied = IED("Relay")
+            ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("XCBR1"))
+            _ = ln.add(DataObject("Pos"))
+            print(ied.resolve("LD0/XCBR1.Pos").name)
             ```
 
         Raises:
@@ -190,13 +258,46 @@ class DataSet:
     Members are object references into an `IED`. A reference may point at a `DataAttribute` (a
     single value) or a `DataObject` (a structure of its descendant attributes), matching how
     FCDA/FCD dataset entries work in IEC 61850.
+
+    Example:
+        ```{python}
+        from pac_sim.protocols.iec61850.model import (
+            IED, BasicType, DataAttribute, DataObject, DataSet,
+            FunctionalConstraint, LogicalDevice, LogicalNode,
+        )
+
+        ied = IED("Relay")
+        ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+        trip = DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST)
+        trip.value = True
+        _ = ln.add(DataObject("Trip")).add(trip)
+        ds = DataSet("DS", ["LD0/GGIO1.Trip.stVal"])
+        print([(leaf.name, leaf.value) for leaf in ds.leaves(ied)])
+        ```
     """
 
     name: str
     members: list[str] = field(default_factory=list)
 
     def leaves(self, ied: IED) -> Iterator[DataAttribute]:
-        """Yield every data attribute the dataset expands to, in member order."""
+        """Yield every data attribute the dataset expands to, in member order.
+
+        Example:
+            ```{python}
+            from pac_sim.protocols.iec61850.model import (
+                IED, BasicType, DataAttribute, DataObject, DataSet,
+                FunctionalConstraint, LogicalDevice, LogicalNode,
+            )
+
+            ied = IED("Relay")
+            ln = ied.add(LogicalDevice("LD0")).add(LogicalNode("GGIO1"))
+            pos = ln.add(DataObject("Pos"))
+            _ = pos.add(DataAttribute("stVal", BasicType.BOOLEAN, FunctionalConstraint.ST))
+            _ = pos.add(DataAttribute("q", BasicType.INT16U, FunctionalConstraint.ST))
+            # a reference to the DataObject expands to all its attribute leaves, in order
+            print([leaf.name for leaf in DataSet("DS", ["LD0/GGIO1.Pos"]).leaves(ied)])
+            ```
+        """
         for reference in self.members:
             yield from _iter_attributes(ied.resolve(reference))
 

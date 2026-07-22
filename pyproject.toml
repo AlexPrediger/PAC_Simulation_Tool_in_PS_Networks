@@ -33,6 +33,8 @@ dev = [
     "pytest-timeout>=2.4.0",
     "httpx>=0.28.1",
     "quartodoc>=0.11.1",
+    "jupyter>=1.1.1",
+    "nest-asyncio2>=1.7.2",
 ]
 
 [build-system]
@@ -56,14 +58,14 @@ venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
-# `src` is collected too so the runnable examples in docstrings (doctests) are
-# verified alongside the test suite; importlib mode keeps the src-layout package
-# importable without sys.path juggling.
-testpaths = ["src", "tests"]
+# Runnable docstring examples are executable Quarto `{python}` cells (run at
+# docs-build time) and are exercised by tests/test_documented_examples.py.
+# importlib mode keeps the src-layout package importable without sys.path juggling.
+testpaths = ["tests"]
 # --timeout guards against a hung asyncio server test stalling the whole run.
 # The coverage floor (--cov-fail-under) is applied in CI's full pytest step so
 # that a partial local run (e.g. `pytest -m bvt`) is not failed by it.
-addopts = "-ra --strict-markers --doctest-modules --import-mode=importlib --cov=pac_sim --cov-report=term-missing --timeout=60"
+addopts = "-ra --strict-markers --import-mode=importlib --cov=pac_sim --cov-report=term-missing --timeout=60"
 asyncio_mode = "auto"
 markers = [
     "bvt: build verification test — minimal critical-path smoke test (run with -m bvt).",

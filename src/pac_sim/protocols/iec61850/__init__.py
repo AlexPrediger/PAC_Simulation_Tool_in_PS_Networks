@@ -1,4 +1,4 @@
-"""IEC 61850 communication (MMS, GOOSE, Sampled Values).
+"""IEC 61850 GOOSE communication and its information model.
 
 Provides the IEC 61850 information model (server / logical device / logical node / data object /
 data attribute, plus datasets) and a GOOSE publish/subscribe implementation with BER-encoded APDUs

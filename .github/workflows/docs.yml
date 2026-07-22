@@ -37,9 +37,11 @@ jobs:
         working-directory: docs
         run: uv run quartodoc build
 
+      # `uv run` so Quarto executes the `{python}` example cells against the
+      # installed package (the reference examples run at render time).
       - name: Render site
         working-directory: docs
-        run: quarto render
+        run: uv run quarto render
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

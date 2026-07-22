@@ -51,12 +51,12 @@ def build_sim_device(device: ModbusDevice) -> SimDevice:
     Example:
         Every table must have at least one address:
 
-        ```pycon
-        >>> build_sim_device(ModbusDevice(coil_count=0))  # doctest: +ELLIPSIS
-        Traceback (most recent call last):
-            ...
-        ValueError: cannot serve a device with empty data table(s): coils; ...
+        ```{python}
+        #| error: true
+        from pac_sim.protocols.legacy.modbus import ModbusDevice
+        from pac_sim.protocols.legacy.modbus.tcp_server import build_sim_device
 
+        build_sim_device(ModbusDevice(coil_count=0))
         ```
 
     Raises:
@@ -102,13 +102,30 @@ class ModbusTcpSimulator:
     Offline (before `ModbusTcpSimulator.start`, or after `ModbusTcpSimulator.stop`) the accessors
     fall back to the backing device model, so it is usable without binding a socket:
 
-    ```pycon
-    >>> import asyncio
-    >>> sim = ModbusTcpSimulator(ModbusDevice(unit_id=1), port=5020)
-    >>> asyncio.run(sim.set_holding_registers(0, [42]))
-    >>> asyncio.run(sim.get_holding_registers(0, 1))
-    [42]
+    ```{python}
+    #| echo: false
+    # The docs render inside Jupyter's event loop; make asyncio.run() reentrant
+    # there so the example below reads exactly like ordinary application code.
+    import asyncio
 
+    import nest_asyncio2
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        nest_asyncio2.apply()
+    ```
+
+    ```{python}
+    import asyncio
+
+    from pac_sim.protocols.legacy.modbus import ModbusDevice, ModbusTcpSimulator
+
+    sim = ModbusTcpSimulator(ModbusDevice(unit_id=1), port=5020)
+    asyncio.run(sim.set_holding_registers(0, [42]))
+    print(asyncio.run(sim.get_holding_registers(0, 1)))
     ```
     """
 
@@ -167,29 +184,37 @@ class ModbusTcpSimulator:
         await self._server.async_setValues(self._device.unit_id, _WRITE_FC[table], address, payload)
 
     async def get_coils(self, address: int, count: int = 1) -> list[int]:
+        """Read coils (live datastore when running, else the device model)."""
         return await self._get(self._device.coils, "coils", address, count)
 
     async def get_discrete_inputs(self, address: int, count: int = 1) -> list[int]:
+        """Read discrete inputs (live datastore when running, else the device model)."""
         return await self._get(self._device.discrete_inputs, "discrete_inputs", address, count)
 
     async def get_holding_registers(self, address: int, count: int = 1) -> list[int]:
+        """Read holding registers (live datastore when running, else the device model)."""
         return await self._get(self._device.holding_registers, "holding_registers", address, count)
 
     async def get_input_registers(self, address: int, count: int = 1) -> list[int]:
+        """Read input registers (live datastore when running, else the device model)."""
         return await self._get(self._device.input_registers, "input_registers", address, count)
 
     async def set_coils(self, address: int, values: Sequence[int]) -> None:
+        """Write coils, keeping the device model and any live datastore in sync."""
         await self._set(self._device.coils, "coils", address, values, bits=True)
 
     async def set_discrete_inputs(self, address: int, values: Sequence[int]) -> None:
+        """Drive discrete inputs (no Modbus write FC exists; used to inject device state)."""
         await self._set(self._device.discrete_inputs, "discrete_inputs", address, values, bits=True)
 
     async def set_holding_registers(self, address: int, values: Sequence[int]) -> None:
+        """Write holding registers, keeping the device model and any live datastore in sync."""
         await self._set(
             self._device.holding_registers, "holding_registers", address, values, bits=False
         )
 
     async def set_input_registers(self, address: int, values: Sequence[int]) -> None:
+        """Drive input registers (no Modbus write FC exists; used to inject device state)."""
         await self._set(
             self._device.input_registers, "input_registers", address, values, bits=False
         )
