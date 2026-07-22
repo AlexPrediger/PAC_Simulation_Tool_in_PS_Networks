@@ -49,12 +49,21 @@ def build_sim_device(device: ModbusDevice) -> SimDevice:
     so size the device's blocks to what you actually need before serving.
 
     Example:
-        Every table must have at least one address, or the call is rejected:
+        Convert a configured device — its current register/coil values are preserved:
 
         ```{python}
         from pac_sim.protocols.legacy.modbus import ModbusDevice
         from pac_sim.protocols.legacy.modbus.tcp_server import build_sim_device
 
+        device = ModbusDevice(unit_id=7)
+        device.write_multiple_registers(0, [230, 231])
+        sim = build_sim_device(device)  # ready to hand to a pymodbus server
+        print(sim.id)                   # the unit id is preserved
+        ```
+
+        Every table must have at least one address, or the call is rejected:
+
+        ```{python}
         try:
             build_sim_device(ModbusDevice(coil_count=0))
         except ValueError as exc:

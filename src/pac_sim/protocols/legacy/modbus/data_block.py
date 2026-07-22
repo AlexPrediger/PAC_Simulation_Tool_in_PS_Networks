@@ -72,10 +72,15 @@ class DataBlock:
             from pac_sim.protocols.legacy.modbus.exceptions import ModbusError
 
             coils = DataBlock(8, max_value=1)
+            coils.set(0, [1, 0, 1])  # a normal write
+            print(coils.get(0, 3))
+
+            # values are checked up front, so an illegal write leaves the block untouched
             try:
-                coils.set(0, [2])  # 2 exceeds max_value=1
+                coils.set(3, [2])    # 2 exceeds max_value=1
             except ModbusError as exc:
-                print(exc)  # validated up front, so nothing was written
+                print(exc)
+            print(coils.get(0, 4))   # unchanged — no partial write
             ```
         """
         items = list(values)
