@@ -9,7 +9,7 @@ from pac_sim import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the ``pac-sim`` argument parser (the ``run`` and ``serve`` subcommands)."""
+    """Build the ``pac-sim`` argument parser (the ``serve`` subcommand)."""
     parser = argparse.ArgumentParser(
         prog="pac-sim",
         description="Simulate communication in power supply networks.",
@@ -17,9 +17,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
     subparsers = parser.add_subparsers(dest="command", required=False)
-
-    run = subparsers.add_parser("run", help="Run a simulation scenario.")
-    run.add_argument("scenario", help="Path to the scenario definition file.")
 
     serve = subparsers.add_parser("serve", help="Serve the web frontend.")
     serve.add_argument("--host", default="127.0.0.1", help="Bind address (default 127.0.0.1).")
@@ -38,10 +35,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point: parse ``argv`` and dispatch to the chosen subcommand."""
     parser = build_parser()
     args = parser.parse_args(argv)
-
-    if args.command == "run":
-        print(f"Running scenario: {args.scenario}")
-        return 0
 
     if args.command == "serve":
         print(f"Serving pac-sim web frontend on http://{args.host}:{args.port}")

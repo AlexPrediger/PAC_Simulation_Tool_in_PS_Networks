@@ -99,8 +99,8 @@ running everything. They live in [tests/bvt/](tests/bvt/), are tagged with the
 - Keep new domain code in the right subpackage:
   - `protocols/legacy/` — legacy serial protocols (Modbus)
   - `protocols/iec61850/` — GOOSE and the IEC 61850 information model
-  - `network/` — topology and Ethernet transport emulation
-  - `simulation/` — scenario orchestration and time stepping
+  - `simulation/` — scenario orchestration, the runtime registry, and gateway
+  - `api/` — FastAPI app and the browser UI
   - `cli.py` — command-line surface
 - Commit only after the full check sequence above is green.
 
@@ -108,7 +108,7 @@ running everything. They live in [tests/bvt/](tests/bvt/), are tagged with the
 
 ```bash
 uv sync                       # install/update env from the lockfile
-uv run pac-sim run <scenario> # run the CLI (also: python -m pac_sim)
+uv run pac-sim serve          # run the web UI (also: python -m pac_sim)
 uv run pytest -q              # tests
 uv run pytest path::test_name # a single test
 ```

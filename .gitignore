@@ -224,6 +224,7 @@ __marimo__/
 # Large binary reference material (IEC 61850 spec PDFs, etc.). Kept out of the
 # repo to avoid bloating history; share these out-of-band.
 sources/
+paper/
 
 # Intentionally TRACKED (do not ignore): CLAUDE.md, uv.lock, .python-version —
 # shared contributor guidance plus a reproducible, pinned toolchain.

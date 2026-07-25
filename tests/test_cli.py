@@ -6,13 +6,6 @@ from pac_sim import __version__
 from pac_sim.cli import build_parser, main
 
 
-def test_run_command_returns_zero(capsys: pytest.CaptureFixture[str]) -> None:
-    exit_code = main(["run", "demo.yaml"])
-    captured = capsys.readouterr()
-    assert exit_code == 0
-    assert "demo.yaml" in captured.out
-
-
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     exit_code = main([])
     captured = capsys.readouterr()

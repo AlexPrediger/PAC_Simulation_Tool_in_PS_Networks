@@ -27,10 +27,15 @@ small **web UI** lets you build a topology and watch the messages flow live.
 - **Protocol gateway** — maps GOOSE dataset members to Modbus tables and Modbus
   values back into GOOSE, so a SCADA master polling Modbus sees substation
   events and vice versa.
+- **GOOSE security demos** — base IEC 61850-8-1 GOOSE has no authentication, so a
+  `GooseAttacker` on the LAN can forge frames: spoofing (false-data injection)
+  and a high-`stNum` "poisoned GOOSE" that locks a subscriber out of genuine
+  events (a denial of protection).
 - **Web UI** — create GOOSE IEDs, Modbus devices, and gateways at runtime and
   watch every publish/subscribe/bridge step stream to the browser.
 - **Preset scenarios** — one-click demos: a GOOSE protection trip, GOOSE→Modbus
-  SCADA bridging, a Modbus command published as GOOSE, and a two-IED data
+  SCADA bridging, a Modbus command published as GOOSE, two GOOSE attack demos
+  (spoofing and a poisoned-`stNum` protection lockout), and a two-IED data
   concentrator.
 
 ## Install

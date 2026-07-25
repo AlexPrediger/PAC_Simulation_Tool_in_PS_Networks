@@ -78,6 +78,6 @@ quarto preview           # live-reloading site (needs the Quarto CLI)
 
 - `protocols/legacy/` — legacy serial protocols (Modbus)
 - `protocols/iec61850/` — GOOSE and the IEC 61850 information model
-- `network/` — topology and Ethernet transport emulation
-- `simulation/` — scenario orchestration and time stepping
+- `simulation/` — scenario orchestration, the runtime registry, and gateway
+- `api/` — FastAPI app and the browser UI
 - `cli.py` — command-line surface
