@@ -353,13 +353,13 @@ function gooseState(id) {
     if (!rx && e.type === "goose.delivered" && e.detail.target === id) rx = e;
   }
   const chosen = !pub ? rx : !rx ? pub : pub.timestamp >= rx.timestamp ? pub : rx;
-  if (!chosen) return { text: "idle", stale: false };
+  if (!chosen) return { role: "idle", age: "", stale: false };
   const d = chosen.detail;
   const age = Date.now() / 1000 - chosen.timestamp;
   const tal = d.tal != null ? d.tal / 1000 : null;
   const stale = tal != null && age > tal;
   const role = chosen === pub ? `pub st${d.st_num} sq${d.sq_num}` : `rx ${nameOf(d.source)} st${d.st_num} sq${d.sq_num}`;
-  return { text: `${role} · ${age.toFixed(1)}s${stale ? " · stale" : ""}`, stale };
+  return { role, age: `${age.toFixed(1)}s`, stale };
 }
 
 function arrowSvg(x1, x2, y, color, w) {
@@ -385,10 +385,13 @@ function renderSequence(scrollToBottom) {
   for (const p of devices) {
     const dot = `<span class="dot ${p.online ? "online" : ""}"></span>`;
     let ps;
-    if (p.kind === "goose") { const s = gooseState(p.id); ps = `<div class="ps ${s.stale ? "stale" : ""}">${s.text}</div>`; }
-    else if (p.kind === "modbus") ps = `<div class="ps">${p.host}:${p.port}</div>`;
+    if (p.kind === "goose") {
+      const s = gooseState(p.id);
+      const badge = s.stale ? '<span class="stale">stale</span>' : "";
+      ps = `<div class="ps">${escapeHtml(s.role)}</div><div class="ps age">${s.age}${badge}</div>`;
+    } else if (p.kind === "modbus") ps = `<div class="ps">${escapeHtml(p.host)}:${p.port}</div>`;
     else ps = `<div class="ps">${p.online ? `scan ${p.poll_interval_ms}ms` : "idle"}</div>`;
-    head += `<div class="ptile"><div class="pn">${dot}${escapeHtml(p.name)}</div><div class="pk">${p.kind}</div>${ps}</div>`;
+    head += `<div class="ptile"><div class="pn">${dot}<span class="nm">${escapeHtml(p.name)}</span></div><div class="pk">${p.kind}</div>${ps}</div>`;
   }
   head += "</div>";
 

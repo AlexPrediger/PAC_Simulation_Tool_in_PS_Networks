@@ -86,11 +86,22 @@ summary { cursor: pointer; color: var(--accent); font-size: 0.929rem; }
 #seq .empty { color: var(--muted); padding: 16px; font-size: 0.929rem; }
 #seq-head { position: sticky; top: 0; z-index: 2; display: flex; background: var(--panel); border-bottom: 1px solid var(--line); }
 .seq-gutter { width: 96px; flex: none; }
-.ptile { width: 150px; flex: none; padding: 8px 10px; border-left: 1px solid var(--line); }
+/* Tiles are a fixed column width, so every line inside must clip to it —
+   otherwise a long device name or GOOSE state runs across its neighbours. */
+.ptile { width: 150px; flex: none; padding: 8px 10px; border-left: 1px solid var(--line); overflow: hidden; }
 .ptile .pn { font-weight: 600; font-size: 0.857rem; display: flex; align-items: center; gap: 6px; }
+.ptile .pn .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ptile .pk { font-size: 0.714rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-.ptile .ps { font-size: 0.786rem; color: var(--muted); font-family: ui-monospace, monospace; margin-top: 3px; white-space: nowrap; }
-.ptile .ps.stale { color: var(--warn); }
+.ptile .ps { font-size: 0.786rem; color: var(--muted); font-family: ui-monospace, monospace; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptile .ps.age { display: flex; align-items: center; gap: 5px; margin-top: 1px; }
+/* "stale" as a compact chip rather than a line of loud amber prose */
+.ptile .ps .stale {
+  flex: none; font-family: inherit; font-size: 0.643rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .4px; line-height: 1.5;
+  padding: 0 4px; border-radius: 4px; color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+}
 #seq svg { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #seq svg .lifeline { stroke: var(--line); stroke-dasharray: 3 4; stroke-width: 1.5; }
 #seq svg .lifeline.on { stroke: var(--ok); opacity: .55; stroke-dasharray: 3 4; }
