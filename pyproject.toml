@@ -1,6 +1,6 @@
 [project]
 name = "pac-sim"
-version = "0.1.0"
+version = "1.0.0"
 description = "Simulation and demonstration tool for communication in power supply networks: emulation of legacy protocols and Ethernet-based IEC 61850 communication."
 readme = "README.md"
 license = { file = "LICENSE" }

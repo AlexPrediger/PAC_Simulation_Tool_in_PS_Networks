@@ -2,8 +2,13 @@
 
 ## Supported versions
 
-**pac-sim** is pre-1.0 and under active development. Security fixes are applied
-to the latest `main`; there is no long-term support for older revisions yet.
+Security fixes are applied to the latest release line and to `main`. Older
+minor releases are not backported.
+
+| Version | Supported |
+| ------- | --------- |
+| 1.0.x   | ✅        |
+| < 1.0   | ❌        |
 
 ## Reporting a vulnerability
 
